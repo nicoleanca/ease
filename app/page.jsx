@@ -24,6 +24,7 @@ const frequencyLabel = (id) => (FREQUENCIES.find((f) => f.id === id) || {}).labe
 const AREAS = [
   { id: "Work", color: "#5f7f52", soft: "#e2eadd" },
   { id: "Sport", color: "#4a7a8c", soft: "#ddeaf0" },
+  { id: "Other", color: "#8a7f6d", soft: "#efe9dc" },
   { id: "Creative", color: "#b06a8a", soft: "#f6e3ec" },
   { id: "Holiday", color: "#a5762e", soft: "#f5e9d3" },
   { id: "Personal events", color: "#7a6ab0", soft: "#e9e4f6" },
@@ -101,8 +102,8 @@ function normaliseGoal(g) {
   };
 }
 function normaliseTask(t) {
-  // Every task belongs to one life area — Work, Sport, Creative, Holiday,
-  // Personal events, Chores or Cora. A task with no (or an unknown) area
+  // Every task belongs to one life area — Work, Sport, Other, Creative,
+  // Holiday, Personal events, Chores or Cora. A task with no (or an unknown) area
   // keeps area null so the UI can flag it as "Needs an area" instead of
   // silently filing it somewhere. A chore is a task whose area is Chores
   // (is_chore is kept as a marker in the DB for the same thing).
@@ -281,7 +282,7 @@ export default function Home() {
     const title = taskInput.trim();
     if (!title) return;
     if (!taskArea) {
-      setTaskError("Please choose an area for this task — every task belongs to Work, Sport, Creative, Holiday, Personal events, Chores or Cora.");
+      setTaskError("Please choose an area for this task — every task belongs to Work, Sport, Other, Creative, Holiday, Personal events, Chores or Cora.");
       return;
     }
     setTaskError("");
