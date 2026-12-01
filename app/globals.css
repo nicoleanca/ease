@@ -32,14 +32,14 @@ body {
   border-radius: 6px;
 }
 
-/* Handwritten "Ease" logo: draws itself once on first load, then stays. */
+/* Handwritten "Ease" logo in Oooh Baby: draws itself once on first load, then stays. */
 .logo-draw {
-  font-family: "Caveat", cursive;
+  font-family: "Oooh Baby", cursive;
   font-size: 4rem;
   line-height: 1;
   fill: transparent;
   stroke: #3c5236;
-  stroke-width: 1.4;
+  stroke-width: 1.1;
   stroke-dasharray: 320;
   stroke-dashoffset: 320;
   animation: logo-draw 2s ease forwards;
