@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.11 — aligned widths, Notes section)
+-- Ease — Supabase schema (v2.12 — goal reorder, goal area + next-step dropdowns)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -31,6 +31,9 @@ create table if not exists public.tasks (
   done_dates date[] not null default '{}',
   -- Manual order on the Tasks post-it note (10, 20, 30 …).
   sort_order int,
+  -- The goal this task belongs to, if any — it shows in that goal's
+  -- next-step dropdown (past / current / future).
+  goal_id uuid references public.goals (id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -59,6 +62,8 @@ create table if not exists public.goals (
   next_step text,
   area text not null default 'Personal events',
   term text not null default 'long-term' check (term in ('long-term', 'short-term')),
+  -- Manual order in the Goals list (10, 20, 30 …), within each term.
+  sort_order int,
   created_at timestamptz not null default now()
 );
 
@@ -77,21 +82,24 @@ alter table public.events add column if not exists end_day date;
 alter table public.events add column if not exists is_birthday boolean not null default false;
 alter table public.goals add column if not exists area text not null default 'Personal events';
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
--- Notes section (v2.11): free notes have a title and an optional
--- area, and are not tied to a day, so day is no longer required.
+alter table public.goals add column if not exists sort_order int;
+alter table public.tasks add column if not exists goal_id uuid references public.goals (id) on delete set null;
+-- Notes section (v2.11, v2.13): free notes have a title and are
+-- not tied to a day, so day is no longer required. Notes have no
+-- area — they are just random thoughts, untied to any tile. If an
+-- area column was added by an earlier version, drop it.
 alter table public.notes add column if not exists title text;
-alter table public.notes add column if not exists area text;
+alter table public.notes drop column if exists area;
 alter table public.notes alter column day drop not null;
 
 -- Notes holds two things: per-day notes (a day, no title — the
 -- Today tile's "How the day went", one per day) and free notes (a
--- title + a line or two, no day — the Notes section). A free note's
--- area is optional; a note with an area shows under its tile.
+-- title + a line or two, no day — the Notes section). Neither has
+-- an area.
 create table if not exists public.notes (
   id uuid primary key default gen_random_uuid(),
   title text,
   content text not null default '',
-  area text,
   day date,
   created_at timestamptz not null default now(),
   unique (day)
@@ -125,11 +133,11 @@ create policy "anon all notes" on public.notes
 -- Starter goals, so the Goals section is not empty on first use.
 -- Note: this insert does NOT overwrite goals already in the table. To rename
 -- the live v1 goal 'Grandparents'' apartment', run the UPDATE in the README.
-insert into public.goals (title, description, progress, next_step, area, term) values
-  ('Creative atelier', 'Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.', 10, 'Book one pottery session for myself', 'Creative', 'long-term'),
-  ('Psychology degree', 'A psychology bachelor''s (licenta) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.', 5, 'Compare the IFR timetables for Spiru Haret and Titu Maiorescu', 'Personal events', 'long-term'),
-  ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Chores', 'long-term'),
-  ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV', 'Work', 'long-term')
+insert into public.goals (title, description, progress, next_step, area, term, sort_order) values
+  ('Creative atelier', 'Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.', 10, 'Book one pottery session for myself', 'Creative', 'long-term', 10),
+  ('Psychology degree', 'A psychology bachelor''s (licenta) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.', 5, 'Compare the IFR timetables for Spiru Haret and Titu Maiorescu', 'Personal events', 'long-term', 20),
+  ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Chores', 'long-term', 30),
+  ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV', 'Work', 'long-term', 40)
 on conflict do nothing;
 
 -- Starter sample events and tasks: Nicole's London trip, 27 Nov –
@@ -157,3 +165,17 @@ where not exists (select 1 from public.tasks where title = 'Walk Cora (evening)'
 insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, area, sort_order)
 select 'Check in for BA878', '2026-12-05', '18:50', 15, 'one-off', 'one-off', 'Holiday', 30
 where not exists (select 1 from public.tasks where title = 'Check in for BA878');
+
+-- Sample tasks linked to the Apartment goal, so its next-step
+-- dropdown shows past (done), current (the next step) and future.
+insert into public.tasks (title, due_date, done, area, sort_order, goal_id)
+select 'Clear the old wardrobes', '2026-11-20', true, 'Chores', 40, (select id from public.goals where title = 'Apartment')
+where not exists (select 1 from public.tasks where title = 'Clear the old wardrobes');
+
+insert into public.tasks (title, due_date, area, sort_order, goal_id)
+select 'Turn the balcony into a creative space', '2026-12-07', 'Chores', 50, (select id from public.goals where title = 'Apartment')
+where not exists (select 1 from public.tasks where title = 'Turn the balcony into a creative space');
+
+insert into public.tasks (title, due_date, area, sort_order, goal_id)
+select 'Sketch the balcony layout', '2026-12-08', 'Chores', 60, (select id from public.goals where title = 'Apartment')
+where not exists (select 1 from public.tasks where title = 'Sketch the balcony layout');
