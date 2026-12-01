@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2)
+-- Ease — Supabase schema (v2.3 — day timeline, recurring tasks)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -12,7 +12,23 @@ create table if not exists public.tasks (
   -- Apartment goal); is_chore marks the same thing, and frequency says
   -- how often the chore happens (daily / weekly / one-off).
   is_chore boolean not null default false,
+  -- Recurrence is ONE field, not two: `frequency` (chores) and
+  -- `recurrence` are the same value — one-off / daily / weekly.
+  -- A daily task (e.g. walking Cora) recurs every day from due_date;
+  -- weekly recurs on the same weekday. start_time is the optional
+  -- time of day: with a time the task shows on the day timeline at
+  -- that time; without one it is an untimed to-do. done_dates tracks
+  -- per-day completion of recurring tasks, so ticking off today's
+  -- walk does not tick off tomorrow's.
   frequency text check (frequency in ('daily', 'weekly', 'one-off')),
+  recurrence text check (recurrence in ('one-off', 'daily', 'weekly')) not null default 'one-off',
+  start_time time,
+  -- How long the task takes, in minutes (e.g. Cora's morning walk
+  -- is 15 min, the evening walk 30 min). follow_up is the "then …"
+  -- step right after it, e.g. "Feed Cora" after a walk.
+  duration_minutes int check (duration_minutes > 0 and duration_minutes <= 720),
+  follow_up text,
+  done_dates date[] not null default '{}',
   created_at timestamptz not null default now()
 );
 
@@ -24,6 +40,9 @@ create table if not exists public.events (
   end_time time,
   notes text,
   area text not null default 'Personal events',
+  -- Birthdays are events with area 'Birthdays' (is_birthday marks the
+  -- same thing). Only the day and month recur, every year.
+  is_birthday boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -42,7 +61,13 @@ create table if not exists public.goals (
 alter table public.tasks add column if not exists area text not null default 'Personal events';
 alter table public.tasks add column if not exists is_chore boolean not null default false;
 alter table public.tasks add column if not exists frequency text check (frequency in ('daily', 'weekly', 'one-off'));
+alter table public.tasks add column if not exists recurrence text check (recurrence in ('one-off', 'daily', 'weekly')) not null default 'one-off';
+alter table public.tasks add column if not exists start_time time;
+alter table public.tasks add column if not exists done_dates date[] not null default '{}';
+alter table public.tasks add column if not exists duration_minutes int check (duration_minutes > 0 and duration_minutes <= 720);
+alter table public.tasks add column if not exists follow_up text;
 alter table public.events add column if not exists area text not null default 'Personal events';
+alter table public.events add column if not exists is_birthday boolean not null default false;
 alter table public.goals add column if not exists area text not null default 'Personal events';
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
 

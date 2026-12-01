@@ -14,15 +14,95 @@ Ease is a calm personal planner that eases mental load and keeps you organised, 
 ## What it does (v2)
 
 - **Warm Minimal design** — warm cream background, sage green actions, soft pastel accents, built with Tailwind CSS + shadcn/ui. A handwritten "Ease" logo writes itself once when the page first loads, then stays still.
-- **Life tabs** — All, Work, Sport, Other, Creative, Holiday, Personal events, Chores, and Cora (my dog). Tap a tab and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals.
-- **Every task has an area** — Work, Sport, Other, Creative, Holiday, Personal events, Chores or Cora. No uncategorised tasks: when you add a task you pick its area (it defaults to the tab you have open), and an old task with no area is flagged "Needs an area". Tasks that don't fit anywhere go under Other.
-- **Week / Month toggle** — at the top, next to the calendar heading, a Week / Month toggle switches between the two views. **Week** is a summary of everything together, colour-coded per life area, with a legend; left/right arrows move between past, present and future weeks, and a Today button jumps back to the current week. **Month** is the whole-month calendar, colour-coded the same way, with its own month arrows and the selected day highlighted. Only one view is shown at a time.
+- **Life tabs, each in its own colour** — All, Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays, and Chores. Each tab is coloured for its area (soft area background, area-coloured border and dot, dark text so it stays readable), so the colour is carried by the tabs themselves — there is no separate colour legend under the calendar. Tap a tab and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals. The colour-coded dots on the calendar days themselves stay.
+- **Every task has an area** — Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays or Chores. No uncategorised tasks: when you add a task you pick its area (it defaults to the tab you have open), and an old task with no area is flagged "Needs an area". Tasks that don't fit anywhere go under Other.
+- **Birthdays** — a tab next to Cora for loved ones' birthdays. Add a name and a date and it comes back every year: a 🎂 marker on the week strip and the month calendar, listed under the Birthdays tab and in Today when it falls today, with the next birthdays listed soonest first. Birthdays are events with area "Birthdays", stored in the `events` table (marked `is_birthday`), so running `supabase/schema.sql` again adds the new column.
+- **Calendar first — the focal point** — the calendar sits at the very top of the home page, above the life tabs and above Today / Tasks / Goals. **Today / Week / Month toggle** next to the calendar heading switches between the three views, in that order, and defaults to Today. **Week** is a summary of everything together, colour-coded per life area, with a dot per area on each day; left/right arrows move between past, present and future weeks, and a Today button jumps back to the current week. **Month** is the whole-month calendar, colour-coded the same way, with its own month arrows and the selected day highlighted. Only one view is shown at a time.
+- **Day timeline, 06:00–23:00** — **Today** is the day-timeline view: the selected day is a tall vertical timeline, one row per hour (scrollable on a phone, with a "now" line when it is today). **Week** is the week strip, **Month** is the whole-month grid; picking a day in either jumps to its Today timeline. There is no separate "Today" button under the calendar — Today lives only in the toggle. Most events have a time and show at that time, with their title, area colour and time; events that overlap sit side by side, never hidden behind each other. Birthdays are all-day — they get a 🎂 chip above the timeline, not a time slot.
+- **Timed vs untimed** — a task or event with a time shows on the timeline; one with no set time never gets forced onto it — it stays in Today under "No set time" and in Tasks.
+- **Recurring tasks, with a duration and a follow-on** — a task can repeat one-off, daily or weekly, with an optional time and a duration. The example in the design is walking Cora: about 15 minutes in the morning and 30 minutes in the evening, and she is always fed right after the walk — so each walk is a daily task with its own time and duration, and a "Then …" follow-on ("Feed Cora") that shows right under it on the timeline and in Today. Recurring instances show on the timeline / in Today on every day they fall, with a ↻ marker, and are ticked off per day — ticking off today's walk does not tick off tomorrow's. This is one field, not two: chores' old `frequency` and the new `recurrence` are the same value.
+- **Work is a line, not a block** — Work, 9:00–18:00, is just a thin sage-green line on the right edge of the timeline, with no writing on it. It appears on weekdays almost every week, except on Romanian public holidays (1–2 Jan, 6–7 Jan, Easter Monday, 1 May, 1 Jun, Whit Monday, 15 Aug, 30 Nov, 1 Dec, 25–26 Dec) and on my own holidays (a day with a Holiday-area event). Other events during 9:00–18:00 still show on the timeline, in front of the line.
 - **Today, in one tile** — a to-do list to cross off, with a progress ring, an "x of y done" counter and a streak. Gamified the Atomic Habits way: after every bite-sized task you get a small reward prompt — for example, walk Cora after a task you didn't enjoy — so finishing a step trains your brain to do more.
 - **Chores is a life-area tab** — not a separate tile. Tap Chores and the week, Today, tasks and goals filter to household chores for the Apartment goal: reorganising, redecorating, keeping it tidy. Add a chore with how often it happens (daily / weekly / one-off), tick it off, and get the same small Atomic Habits reward as a task. Chores are tasks with area "Chores", stored in the `tasks` table (marked `is_chore`), so running `supabase/schema.sql` again adds the two new columns.
 - **Goals, long-term and short-term** — progress bars, a slider to update progress, and a next step for each goal. Add a goal with its area and term.
 - **Modular home page** — Week, Today, Tasks and Goals are separate sections, built so they can be reordered, hidden and customised later. Chores is a life-area tab, not a section.
 
 Data is saved in Supabase (hosted Postgres) so it stays in sync across phone and laptop. If Supabase isn't configured yet, the app falls back to saving on the device only, and says so on screen.
+
+## How I built this
+
+The short version — the full, dated story is in the [Build journal](#build-journal) below.
+
+I started with an idea on **1 December 2026**: a very basic planner of my own, to keep track of what I do, what I need to do, and my goals — with room to grow later with agents. I planned first, analysed the plan, reached a conclusion, then took action.
+
+I named it **Ease** — making big, daunting tasks easier to digest by splitting them up — with the tagline **"Ease — big days, bite-sized."** I created the public GitHub repo [nicoleanca/ease](https://github.com/nicoleanca/ease) on 1 December 2026, the Vercel project `ease2026`, and a Supabase project (`ease`, Central EU / Frankfurt, project ref `vupxmqlqnfplcjwvpygf`) for hosted Postgres storage. I built it with **Muse**, Meta's personal AI agent, as my planning and building partner.
+
+- **v1 — 1 December 2026:** Next.js + Supabase, week strip on top, Today in depth below, tasks and goals. It went live at https://ease2026.vercel.app the same day.
+- **v2 — 1 December 2026:** the Warm Minimal redesign — Tailwind CSS + shadcn/ui, warm cream with sage, a handwritten "Ease" logo that writes itself once on first load, modular sections, life tabs, a Week / Month toggle, and a gamified Today tile.
+- **v2.1 — 1 December 2026:** Chores as a life-area tab, every task needing an area, the Week / Month toggle, Apartment moved under Chores, and an Other tab for tasks that fit nowhere else.
+
+Two honest fixes from the build: Vercel was first connected to the wrong repo (`nicoleanca/ease2026`) and to a static-site preset, so the first deployment failed with "No Output Directory named 'public' found". I fixed it by reconnecting Vercel to `nicoleanca/ease` and adding `vercel.json` with `{"framework": "nextjs"}`. And the live goal was renamed from "Grandparents' apartment" to "Apartment" with a SQL `UPDATE`, because re-running `schema.sql` does not overwrite existing rows.
+
+## How to use it
+
+### On your phone
+
+Open the live app in Safari — https://ease2026.vercel.app — then Share → Add to Home Screen, to use it like an app. Ease is mobile-first and responsive: it is designed to be nice on a phone as well as on desktop, because that is mainly how I use it — phone and work laptop.
+
+### Life tabs
+
+Tap a tab and the week, Today, tasks and goals filter to just that part of life. Each tab is in its area colour — soft area background, area-coloured border and dot, dark text for contrast — so there is no separate colour legend under the calendar; the tabs carry the colour, and the dots on the calendar days stay.
+
+**All, Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays, Chores.**
+
+- **Work** — my Oracle work, 9:00–18:00 on weekdays, shown as a thin line on the right of the day timeline (no text), except on Romanian public holidays and my own holidays.
+- **Sport** — running, sport, ballet.
+- **Other** — tasks that don't fit in any of the categories.
+- **Creative** — pottery, painting, embroidery, bead bracelets, keychains, tiles.
+- **Holiday** — trips and travel.
+- **Personal events** — personal life and events.
+- **Cora** — my dog.
+- **Birthdays** — loved ones' birthdays, recurring every year.
+- **Chores** — household chores for the Apartment goal.
+
+Everything is user-inputted. There are no preset tasks — only clearly-labelled sample goals to start from, which I can edit or delete.
+
+### Calendar — the focal point
+
+The calendar comes first on the home page, above the life tabs and above Today / Tasks / Goals. At the top, next to the calendar heading, a **Today / Week / Month** toggle switches between the three views, in that order, and defaults to Today. **Today** is the day timeline for the selected day: 06:00–23:00, one row per hour, tall and scrollable, with a "now" line when it is today. **Week** is a summary of everything together, colour-coded per life area with a dot per area on each day; left/right arrows move between past, present and future weeks. **Month** is the whole-month calendar, colour-coded the same way, with its own month arrows and the selected day highlighted. Picking a day in Week or Month jumps to its Today timeline. Only one view is shown at a time, and there is no separate "Today" button under the calendar — Today lives only in the toggle. Events and tasks with a time show at their time, with title, area colour and time; overlapping ones sit side by side. Birthdays are all-day and get a 🎂 chip above the timeline.
+
+**Work** is a thin sage line on the right edge of the timeline, 9:00–18:00, with no writing on it. It shows on weekdays, except on Romanian public holidays and on days I have a Holiday-area event (my own holiday). Events during work hours still show on the timeline, in front of the line.
+
+### Today
+
+Today is one tile: a to-do list to cross off, with a progress ring, an "x of y done" counter and a streak. Tick a task off and you get a small reward prompt — Atomic Habits style: reward yourself after every bite-sized task, for example walk Cora after a task you didn't enjoy — so finishing a step trains your brain to do more. Timed tasks for the day are listed first (they are also on the timeline above), and tasks with no set time are listed separately under "No set time" — nothing without a time is forced onto the timeline.
+
+### Adding a task
+
+Every task belongs to one life area. When you add a task you must pick its area — it defaults to the tab you have open — and tasks that don't fit anywhere go under **Other**. An old task with no area is flagged "Needs an area". You can also give a task a **time** (optional — with a time it shows on the day timeline at that time; without one it stays under "No set time"), a **duration** in minutes, a **repeat** — one-off, daily or weekly — and a **"Then …"** follow-on for the step right after it. The example is walking Cora twice a day: 15 min in the morning and 30 min in the evening, then feed her right after the walk. Recurring tasks are ticked off per day, with a ↻ marker. Chores are tasks with area "Chores": add a chore with how often it happens (daily / weekly / one-off), tick it off, and get the same small reward as a task. Repeat is one field for every task, chores included — there is no separate chores frequency system.
+
+### Adding a birthday
+
+In Today, under **Birthdays 🎂**, add a loved one's name and their birthday date. Only the day and month repeat, every year — pick any year in the date field, or the birth year if you know it. Birthdays show as a 🎂 marker on the week strip and the month calendar, appear in Today's events on the day, and the next birthdays are listed soonest first, with "today", "tomorrow" or "in x days". Tap the **Birthdays** tab (next to Cora) to filter the whole page to birthdays.
+
+### Goals
+
+Goals are split into **Long-term** and **Short-term**, each with a progress bar, a slider to update progress, and a next step. Add a goal with its area and term. My goals include the creative atelier, a psychology degree, Apartment (next step: turn the balcony into a creative space), and Product Owner / Project Manager.
+
+## Principles I built this by
+
+- **Plan first, analyse, conclude, then act.** I don't jump straight into building — I plan, look at the plan, reach a conclusion, and only then take action.
+- **Test ideas before big changes.** Ease started very basic on purpose, and I stayed at Oracle while testing the creative atelier idea — same approach here: small steps, see how they feel, then grow.
+- **Mobile-first and responsive.** I mainly use my phone and my work laptop, so the app has to be nice on a phone as well as on desktop — big tap targets, cards that stack, nothing that needs pinching to read.
+- **Calm and soft.** The Warm Minimal look — warm cream with sage, soft pastel accents — and a handwritten "Ease" logo that draws itself once on first load, then stays static. The app should ease mental load, not add to it.
+- **Modular, customisable later.** The calendar, Today, Tasks and Goals are separate sections, built so they can be reordered, hidden and customised later — with the calendar always first, as the focal point.
+- **Timed things at their time, untimed things untimed.** Most events have a time and belong on the timeline; a to-do with no set time should never be forced into a time slot — it lives under "No set time".
+- **Work is a line, not a block.** Work fills 9:00–18:00 almost every weekday, so a big Work block would hide everything else that happens during the day. A thin line on the right edge says "work is happening" without taking the space — and it disappears on public holidays and my own holidays.
+- **Everything user-inputted.** My long-term goals, my short-term goals, my tasks — all entered by me. No preset data, except clearly-labelled sample goals to start from.
+- **Every task belongs to one life area.** Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays or Chores — and Other is a real area, for tasks that fit nowhere else. No stray, uncategorised tasks.
+- **Bite-sized tasks, rewarded.** From *Atomic Habits*: reward yourself after every bite-sized task, so your brain learns to do more. A progress ring, a streak, and a small reward prompt after each completed task — sometimes a pleasant task, like walking Cora, after a disliked one.
+- **UX and accessibility, always.** Semantic landmarks, real buttons, visible focus rings, 44px+ tap targets, labelled inputs, keyboard-navigable week strip and tabs, at least 4.5:1 contrast, and reduced-motion respected (the logo animation and star burst stay still if you prefer reduced motion).
+- **Privacy.** The code is public so I can show it in interviews — my personal tasks and goals stay private in Supabase, never in the repo.
 
 ## Use it on iPhone
 
@@ -69,11 +149,40 @@ The code lives in GitHub at https://github.com/nicoleanca/ease and deploys autom
 
 ## Tech stack
 
-- Frontend: Next.js (App Router, JavaScript), React, Tailwind CSS + shadcn/ui, mobile-first
-- Hosting: Vercel, auto-deploying from GitHub
-- Database: Supabase (Postgres)
-- Auth: planned — Google sign-in, so only the owner can see tasks and goals. Until then, v2 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
-- Accessibility: semantic landmarks, visible focus rings, 44px+ tap targets, labelled inputs, keyboard-navigable week strip and tabs, reduced-motion respected.
+- **Frontend:** Next.js 14 (App Router, JavaScript), React 18
+- **Styling / UI:** Tailwind CSS 3.4 + shadcn/ui — `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` for icons. Warm Minimal theme: warm cream background, sage green actions, soft pastel accents per life area.
+- **Hosting:** Vercel, auto-deploying from GitHub (`ease2026` → https://ease2026.vercel.app), framework set to Next.js via `vercel.json`
+- **Database:** Supabase (hosted Postgres, Central EU / Frankfurt). The app uses only the public anon key (`NEXT_PUBLIC_SUPABASE_ANON_KEY`) with Row Level Security; the `service_role` key is never used in the app, shared, or committed.
+- **Auth:** planned — Google sign-in, so only the owner can see tasks and goals. Until then, v2 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
+- **Accessibility:** semantic landmarks, visible focus rings, 44px+ tap targets, labelled inputs, keyboard-navigable week strip and tabs, reduced-motion respected.
+- **Version control:** GitHub (`nicoleanca/ease`, public, MIT, default branch `main`). `node_modules/` and `.env` are never tracked.
+
+### Data model
+
+`supabase/schema.sql` creates four tables:
+
+- `tasks` — to-dos, with `area` (Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays, Chores), an optional `start_time` (a task with a time shows on the day timeline; without one it is untimed), `duration_minutes` (how long it takes — e.g. 15 min for Cora's morning walk, 30 min for the evening one), `follow_up` (the "Then …" step right after, e.g. "Feed Cora"), `recurrence` / `frequency` — one field, `one-off` / `daily` / `weekly` — and `done_dates`, the per-day completion dates for recurring tasks. A chore is a task with area "Chores" (marked `is_chore`).
+- `events` — calendar events, with `area`. Birthdays are events with area "Birthdays" and `is_birthday` set — only their day and month recur, every year.
+- `goals` — long-term and short-term goals, with `area` and `term` (`long-term` / `short-term`), a progress value and a `next_step`.
+- `notes` — free notes.
+
+All four tables have Row Level Security enabled. Re-running `schema.sql` is safe: it uses `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` and `ON CONFLICT DO NOTHING` for the starter goals, so it adds missing columns without overwriting existing data.
+
+## Commit messages
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description` — imperative, lowercase, no trailing period, subject around 50 characters, with a body after a blank line (wrapped at ~72 characters) explaining what changed and why, when it needs one. One logical change per commit, no vague messages like "fix stuff".
+
+Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `chore`.
+
+Examples:
+
+```
+feat(tabs): add Other life tab
+fix(week): hide empty-state text under the Work block
+docs(readme): expand the build journal and principles
+```
+
+Good commit messages matter here because this repo is also my interview portfolio: the history should show, at a glance, what I built, in what order, and why.
 
 ## Build journal
 
@@ -122,8 +231,10 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 #### Supabase
 
 - Project named `ease`, region Central EU (Frankfurt), closest to Romania.
+- Project ref: `vupxmqlqnfplcjwvpygf` — project URL `https://vupxmqlqnfplcjwvpygf.supabase.co`.
 - Project URL and anon key go into Vercel as environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`), never into the code.
 - The `service_role` key is never shared or committed.
+- Data access: Enable Data API, grant API access to new tables automatically, and enable RLS on new tables automatically.
 
 ### How I worked with Muse
 
@@ -146,11 +257,35 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 - Chose **Tailwind CSS + shadcn/ui** as the design system, and the look **Warm Minimal** — warm cream with sage. I picked it from a preview with three moods to choose from (Pastel Bloom and Soft Dusk were the others); the preview is kept in my Library for inspiration.
 - The handwritten "Ease" logo writes itself once when the page first loads, then stays still.
 - The home page is modular — Week, Today, Tasks, Goals as separate sections — so I can reorder, hide and customise them later.
-- Everything is user-inputted, with long-term and short-term goals, and tabs for each part of my life: Work, Sport, Other, Creative, Holiday, Personal events, Chores, and Cora (my dog).
+- Everything is user-inputted, with long-term and short-term goals, and tabs for each part of my life: Work, Sport, Other, Creative, Holiday, Personal events, Cora, Birthdays, and Chores.
 - The week strip is a colour-coded summary of everything, with arrows to move between weeks, and a Week / Month toggle next to the heading to switch to the whole-month view.
 - Today is one tile: a to-do list to cross off, gamified with a progress ring, a streak, and a small reward after each bite-sized task — Atomic Habits style, e.g. walk Cora after a task I didn't enjoy.
 - The "Grandparents' apartment" goal is now my own apartment, called **Apartment** — reorganising, redecorating, keeping it tidy, household chores. The IKEA PAX wardrobe is done, so its next step is turning the balcony into a creative space.
 - Fixed a v1 bug: the Work 9:00–18:00 block no longer shows "No events yet for this day" underneath it.
 - Added **Chores as a life-area tab** (with its own terracotta colour in the legend and week dots): household chores for the Apartment goal, with daily / weekly / one-off frequency, ticked off with the same small reward as a task. A chore is a task with area "Chores", stored in the `tasks` table (marked `is_chore`), so running `supabase/schema.sql` again adds the two new columns. Every task now needs an area — the add-task form asks for one (defaulting to the open tab), and old tasks without an area are flagged "Needs an area".
+
+### v2.1 — Chores, every task has an area, Week / Month toggle, Other (1 December 2026)
+
+- **Week / Month toggle:** "This week" became **Week** and "See the whole month" became **Month**, side by side at the top as a toggle — tap to switch between the week strip and the whole-month calendar, instead of the month view being a collapsible section underneath.
+- **Chores is a tab, not a tile:** my first instinct was a Chores tile next to Today, but I corrected it — Chores belongs in line with Work, Sport, Creative and the rest, as a life-area tab.
+- **Apartment moved under Chores:** the Apartment goal's area changed from "Personal events" to "Chores" (in the code and in the live Supabase row), so it shows up under the Chores tab with the balcony as its next step.
+- **Other tab:** a new tab next to Work and Sport, in warm taupe, for tasks that don't fit in any of the categories. Other is a real area — every task still has to have one.
+- **Pushes on hold:** from here on, I tell Muse when to push a change to GitHub, because I have a lot of changes coming. Changes are built locally and held until I say push.
+- **Commit messages:** from here on, every push gets a proper Conventional Commits message — `type(scope): description`, e.g. `feat(tabs): add Other life tab` — so the history reads well for interviews.
+
+### v2.2 — Birthdays tab (1 December 2026)
+
+- **Birthdays tab:** a new tab next to Cora, in calm blue, for loved ones' birthdays. Add a name and a date in Today, under Birthdays 🎂, and it recurs every year — a 🎂 marker on the week strip and month calendar, listed in Today when it falls today, and the next birthdays listed soonest first. Birthdays are events with area "Birthdays" (marked `is_birthday` in the `events` table), so re-running `supabase/schema.sql` adds the new column. This change is held locally — not pushed — until I say push.
+
+### v2.3 — Calendar as the focal point, day timeline, recurring tasks (1 December 2026)
+
+- **Calendar first:** the calendar moved above the life-area tabs and above Today / Tasks / Goals — it is the focal point of the home page, not a section buried under the tabs.
+- **Coloured tabs, no legend:** each life-area tab is now in its own area colour (soft background, coloured border and dot, dark text so contrast stays ≥ 4.5:1), and the colour legend under the week/month calendar was deleted — the tabs carry the colour now. The colour-coded dots on the calendar days themselves stay.
+- **Day timeline:** **Today** is the day-timeline view (the default) — the selected day is a tall timeline, 06:00–23:00, one row per hour, scrollable, with a "now" line on today. The toggle is now Today / Week / Month, in that order, and the old standalone "Today" button under the calendar was removed, so Today lives only in the toggle. Timed events and tasks show at their time, with title, area colour and time; overlapping ones sit side by side. Birthdays are all-day, with a 🎂 chip above the timeline.
+- **Timed vs untimed:** tasks and events with a time live on the timeline; tasks with no set time stay in Today under "No set time" and in Tasks — nothing is forced into a time slot.
+- **Recurring tasks:** every task now has a Repeat choice (one-off / daily / weekly) and an optional Time in the add-task form — one field, not two, so chores' `frequency` and the new `recurrence` are the same value. A daily task like walking Cora shows every day (morning and evening walks are two daily tasks with different times), with a ↻ marker, and is ticked off per day (`done_dates` in the `tasks` table), so re-running `supabase/schema.sql` adds the `recurrence`, `start_time` and `done_dates` columns.
+- **Durations and follow-ons:** tasks (and events, via an end time) now have a duration, shown on the timeline — Cora's walks are the example, 15 min in the morning and 30 min in the evening. Each task can also have a "Then …" follow-on, e.g. "Feed Cora" right after a walk, shown under the task on the timeline and in Today. That adds `duration_minutes` and `follow_up` to the `tasks` table (re-run `supabase/schema.sql` to add them). When Supabase is not configured, the app starts with those two Cora walks as sample tasks, so the timeline shows how it works — they can be deleted like any task.
+- **Work is a line:** Work 9:00–18:00 is no longer a block in Today — it is a thin sage line on the right edge of the timeline, with no text. It shows on weekdays except on Romanian public holidays (1–2 Jan, 6–7 Jan, Easter Monday, 1 May, 1 Jun, Whit Monday, 15 Aug, 30 Nov, 1 Dec, 25–26 Dec) and on days with a Holiday-area event. Events during 9:00–18:00 still show on the timeline, in front of the line.
+- Held locally — not pushed — until I say push.
 
 <!-- deploy trigger: Vercel reconnected to nicoleanca/ease on 2026-12-01 -->
