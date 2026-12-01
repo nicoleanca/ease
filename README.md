@@ -2,18 +2,30 @@
 
 **Ease — big days, bite-sized.**
 
+**Live app: https://ease2026.vercel.app**
+
+- GitHub repo: https://github.com/nicoleanca/ease
+- Vercel project: https://vercel.com/nicoles-projects-9ab3c94b/ease2026
+
 Ease is a calm personal planner that eases mental load and keeps you organised, turning big daunting days and goals into bite-sized steps, so you get time back, feel inspired, and empowered.
 
 > Built with Muse, Meta's personal AI agent, as a planning and building partner — from the first idea, through naming and branding, to the live app.
 
-## What it does
+## What it does (v2)
 
-- **Week strip across the top** — Monday to Sunday, today ringed, dots on days with events. Tap a day to see its events.
-- **Today, in depth** — that day's events (with the 9:00–18:00 work block), tasks to tick off, one small step from a goal, and a note for how the day went.
-- **Tasks** — add, tick off and delete, with a due date.
-- **Goals** — progress bars, a slider to update progress, and a next step for each goal.
+- **Warm Minimal design** — warm cream background, sage green actions, soft pastel accents, built with Tailwind CSS + shadcn/ui. A handwritten "Ease" logo writes itself once when the page first loads, then stays still.
+- **Life tabs** — All, Work, Sport, Creative, Holiday, Personal events, and Cora (my dog). Tap a tab and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals.
+- **Week strip across the top** — a summary of everything together, colour-coded per life area, with a legend. Left/right arrows move between past, present and future weeks, and a Today button jumps back to the current week.
+- **Month view** — a collapsible whole-month calendar, colour-coded the same way, with its own month arrows.
+- **Today, in one tile** — a to-do list to cross off, with a progress ring, an "x of y done" counter and a streak. Gamified the Atomic Habits way: after every bite-sized task you get a small reward prompt — for example, walk Cora after a task you didn't enjoy — so finishing a step trains your brain to do more.
+- **Goals, long-term and short-term** — progress bars, a slider to update progress, and a next step for each goal. Add a goal with its area and term.
+- **Modular home page** — Week, Today, Tasks and Goals are separate sections, built so they can be reordered, hidden and customised later.
 
 Data is saved in Supabase (hosted Postgres) so it stays in sync across phone and laptop. If Supabase isn't configured yet, the app falls back to saving on the device only, and says so on screen.
+
+## Use it on iPhone
+
+Open the live app in Safari — https://ease2026.vercel.app — then Share → Add to Home Screen, to use it like an app.
 
 ## Run it locally
 
@@ -27,25 +39,40 @@ Open http://localhost:3000.
 
 ## Supabase setup
 
-1. In Supabase, open the SQL Editor and run `supabase/schema.sql`. It creates the `tasks`, `events`, `goals` and `notes` tables, turns on Row Level Security, and adds starter goals.
+1. In Supabase, open the SQL Editor and run `supabase/schema.sql`. It creates the `tasks`, `events`, `goals` and `notes` tables (with `area` on tasks/events/goals and `term` on goals in v2), turns on Row Level Security, and adds starter goals.
 2. Set these environment variables in Vercel (Project → Settings → Environment Variables) — never in the code:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 
    Find them in Supabase: Project Settings → API. The `service_role` key is never shared or committed.
 
+### Renaming the live "Grandparents' apartment" goal (v2)
+
+Re-running `schema.sql` does **not** overwrite goals already in the table, so run this once in the SQL Editor to rename the existing live goal:
+
+```sql
+update public.goals
+set title = 'Apartment',
+    description = 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.',
+    next_step = 'Turn the balcony into a creative space',
+    area = 'Personal events',
+    term = 'long-term'
+where title = 'Grandparents'' apartment';
+```
+
+The IKEA PAX wardrobe is done, so the Apartment goal's next step is now turning the balcony into a creative space.
+
 ## Deploy
 
 The code lives in GitHub at https://github.com/nicoleanca/ease and deploys automatically on Vercel as project `ease2026`, at https://ease2026.vercel.app. Push to `main` and Vercel deploys.
 
-On iPhone, open the live link in Safari → Share → Add to Home Screen, to use it like an app.
-
 ## Tech stack
 
-- Frontend: Next.js (App Router, JavaScript), React, mobile-first
+- Frontend: Next.js (App Router, JavaScript), React, Tailwind CSS + shadcn/ui, mobile-first
 - Hosting: Vercel, auto-deploying from GitHub
 - Database: Supabase (Postgres)
-- Auth: planned — Google sign-in, so only the owner can see tasks and goals. Until then, v1 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
+- Auth: planned — Google sign-in, so only the owner can see tasks and goals. Until then, v2 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
+- Accessibility: semantic landmarks, visible focus rings, 44px+ tap targets, labelled inputs, keyboard-navigable week strip and tabs, reduced-motion respected.
 
 ## Build journal
 
@@ -111,5 +138,17 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 3. Update the README description to the revised wording.
 4. Open it on my phone, add it to my home screen, and start using it daily.
 5. Later: habits, Apple Calendar, reminders, and agents.
+
+### v2 — the redesign (1 December 2026)
+
+- v1 went live at https://ease2026.vercel.app, but it was very plain — so v2 is a proper redesign, not just a new colour.
+- Chose **Tailwind CSS + shadcn/ui** as the design system, and the look **Warm Minimal** — warm cream with sage. I picked it from a preview with three moods to choose from (Pastel Bloom and Soft Dusk were the others); the preview is kept in my Library for inspiration.
+- The handwritten "Ease" logo writes itself once when the page first loads, then stays still.
+- The home page is modular — Week, Today, Tasks, Goals as separate sections — so I can reorder, hide and customise them later.
+- Everything is user-inputted, with long-term and short-term goals, and tabs for each part of my life: Work, Sport, Creative, Holiday, Personal events, and Cora (my dog).
+- The week strip is a colour-coded summary of everything, with arrows to move between weeks and a whole-month view to zoom out.
+- Today is one tile: a to-do list to cross off, gamified with a progress ring, a streak, and a small reward after each bite-sized task — Atomic Habits style, e.g. walk Cora after a task I didn't enjoy.
+- The "Grandparents' apartment" goal is now my own apartment, called **Apartment** — reorganising, redecorating, keeping it tidy, household chores. The IKEA PAX wardrobe is done, so its next step is turning the balcony into a creative space.
+- Fixed a v1 bug: the Work 9:00–18:00 block no longer shows "No events yet for this day" underneath it.
 
 <!-- deploy trigger: Vercel reconnected to nicoleanca/ease on 2026-12-01 -->

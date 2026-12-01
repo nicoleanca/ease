@@ -1,12 +1,13 @@
--- Ease — Supabase schema (v1)
+-- Ease — Supabase schema (v2)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
--- It is safe to run more than once (IF NOT EXISTS / DROP POLICY IF EXISTS).
+-- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
 create table if not exists public.tasks (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   done boolean not null default false,
   due_date date,
+  area text not null default 'Personal events',
   created_at timestamptz not null default now()
 );
 
@@ -17,6 +18,7 @@ create table if not exists public.events (
   start_time time,
   end_time time,
   notes text,
+  area text not null default 'Personal events',
   created_at timestamptz not null default now()
 );
 
@@ -26,8 +28,16 @@ create table if not exists public.goals (
   description text,
   progress int not null default 0 check (progress >= 0 and progress <= 100),
   next_step text,
+  area text not null default 'Personal events',
+  term text not null default 'long-term' check (term in ('long-term', 'short-term')),
   created_at timestamptz not null default now()
 );
+
+-- v2 migration for databases created with the v1 schema.
+alter table public.tasks add column if not exists area text not null default 'Personal events';
+alter table public.events add column if not exists area text not null default 'Personal events';
+alter table public.goals add column if not exists area text not null default 'Personal events';
+alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
 
 create table if not exists public.notes (
   id uuid primary key default gen_random_uuid(),
@@ -63,9 +73,11 @@ create policy "anon all notes" on public.notes
   for all to anon using (true) with check (true);
 
 -- Starter goals, so the Goals section is not empty on first use.
-insert into public.goals (title, description, progress, next_step) values
-  ('Creative atelier', 'Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.', 10, 'Book one pottery session for myself'),
-  ('Psychology degree', 'A psychology bachelor''s (licenta) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.', 5, 'Compare the IFR timetables for Spiru Haret and Titu Maiorescu'),
-  ('Grandparents'' apartment', 'Slowly doing up the old apartment on a low budget: wardrobe, bathroom, balcony as a creative space.', 20, 'Measure the bedroom wall for the IKEA PAX wardrobe'),
-  ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV')
+-- Note: this insert does NOT overwrite goals already in the table. To rename
+-- the live v1 goal 'Grandparents'' apartment', run the UPDATE in the README.
+insert into public.goals (title, description, progress, next_step, area, term) values
+  ('Creative atelier', 'Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.', 10, 'Book one pottery session for myself', 'Creative', 'long-term'),
+  ('Psychology degree', 'A psychology bachelor''s (licenta) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.', 5, 'Compare the IFR timetables for Spiru Haret and Titu Maiorescu', 'Personal events', 'long-term'),
+  ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Personal events', 'long-term'),
+  ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV', 'Work', 'long-term')
 on conflict do nothing;

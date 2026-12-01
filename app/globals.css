@@ -1,84 +1,75 @@
-* { box-sizing: border-box; }
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
+/* Ease — Warm Minimal theme tokens */
 :root {
-  --bg: #faf8f4;
+  --bg: #faf8f2;
   --surface: #ffffff;
-  --surface-soft: #f1ece4;
+  --surface-soft: #f3efe4;
   --text: #2b2620;
-  --muted: #7a7268;
-  --accent: #7d8c6f;
-  --accent-soft: #e6ebdf;
+  --muted: #6f675c;
+  --accent: #5f7f52;
+  --accent-soft: #e2eadd;
   --border: #e5ddd1;
-  --danger: #b05548;
+  --danger: #a04a3e;
 }
+
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
-main { max-width: 680px; margin: 0 auto; padding: 20px 16px 64px; }
-header { margin-bottom: 20px; }
-h1 { font-size: 2rem; margin: 0; letter-spacing: -0.02em; }
-.tagline { color: var(--muted); margin: 4px 0 0; }
-h2 { font-size: 1.15rem; margin: 0 0 10px; }
-h3 { font-size: 1rem; margin: 0 0 6px; }
-section { margin-top: 28px; }
-.notice {
-  background: #fdf3d7; border: 1px solid #ead9a0; border-radius: 12px;
-  padding: 10px 14px; margin-top: 16px; font-size: 0.9rem;
+/* Visible keyboard focus everywhere — accessibility, not decoration. */
+:focus-visible {
+  outline: 3px solid #4a6541;
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
-.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-.day-btn {
-  border: 1px solid var(--border); background: var(--surface);
-  border-radius: 12px; padding: 8px 2px; cursor: pointer; text-align: center;
-  font: inherit; color: inherit;
+/* Handwritten "Ease" logo: draws itself once on first load, then stays. */
+.logo-draw {
+  font-family: "Caveat", cursive;
+  font-size: 4rem;
+  line-height: 1;
+  fill: transparent;
+  stroke: #3c5236;
+  stroke-width: 1.4;
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: logo-draw 2s ease forwards;
 }
-.day-btn .dow { display: block; font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
-.day-btn .num { display: block; font-size: 1.05rem; font-weight: 600; }
-.day-btn .dot { display: block; font-size: 0.7rem; line-height: 1; color: var(--accent); min-height: 0.8em; }
-.day-btn.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.day-btn.selected { background: var(--accent-soft); border-color: var(--accent); }
+@keyframes logo-draw {
+  0% { stroke-dashoffset: 320; fill-opacity: 0; }
+  70% { stroke-dashoffset: 0; fill-opacity: 0; }
+  100% { stroke-dashoffset: 0; fill-opacity: 1; fill: #3c5236; }
+}
 
-.card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: 16px; margin-bottom: 12px;
+/* Gentle star burst for the Atomic Habits reward moment. */
+@keyframes star-pop {
+  0% { transform: scale(0.4) rotate(-10deg); opacity: 0; }
+  60% { transform: scale(1.15) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
-.work-block {
-  background: var(--surface-soft); border-radius: 12px;
-  padding: 10px 12px; margin-bottom: 12px; font-size: 0.95rem;
-}
-.work-block strong { display: block; }
-.muted { color: var(--muted); font-size: 0.9rem; }
+.reward-stars { animation: star-pop 0.5s ease-out both; }
 
-ul.clean { list-style: none; padding: 0; margin: 0; }
-.row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.row:last-child { border-bottom: 0; }
-.row .grow { flex: 1; }
-.row.done .grow { text-decoration: line-through; color: var(--muted); }
-.row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
-
-form.inline { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-input, textarea, select {
-  font: inherit; padding: 9px 10px; border: 1px solid var(--border);
-  border-radius: 10px; background: var(--surface); color: inherit;
+/* Respect reduced motion: no logo animation, no star burst. */
+@media (prefers-reduced-motion: reduce) {
+  .logo-draw {
+    animation: none;
+    stroke: none;
+    fill: #3c5236;
+    fill-opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  .reward-stars { animation: none; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-form.inline input[type="text"], form.inline input:not([type]) { flex: 1; min-width: 140px; }
-textarea { width: 100%; min-height: 72px; resize: vertical; }
-button {
-  font: inherit; padding: 9px 14px; border-radius: 10px; cursor: pointer;
-  border: 1px solid var(--accent); background: var(--accent); color: #fff;
-}
-button.ghost { background: transparent; color: var(--text); border-color: var(--border); }
-button.small { padding: 4px 10px; font-size: 0.85rem; }
-button.danger { background: transparent; color: var(--danger); border-color: transparent; }
-.progress { height: 10px; background: var(--surface-soft); border-radius: 999px; overflow: hidden; margin: 8px 0; }
-.progress > div { height: 100%; background: var(--accent); }
-input[type="range"] { width: 100%; accent-color: var(--accent); padding: 0; }
-.goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.goal-head .pct { color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
-footer { margin-top: 40px; color: var(--muted); font-size: 0.85rem; text-align: center; }
