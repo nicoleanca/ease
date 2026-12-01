@@ -32,9 +32,9 @@ body {
   border-radius: 6px;
 }
 
-/* Handwritten "Ease" logo in Oooh Baby: draws itself once on first load, then stays. */
+/* Handwritten "ease" logo (lowercase) in Sacramento: draws itself once on first load, then stays. */
 .logo-draw {
-  font-family: "Oooh Baby", cursive;
+  font-family: "Sacramento", cursive;
   font-size: 4rem;
   line-height: 1;
   fill: transparent;
@@ -48,6 +48,19 @@ body {
   0% { stroke-dashoffset: 320; fill-opacity: 0; }
   70% { stroke-dashoffset: 0; fill-opacity: 0; }
   100% { stroke-dashoffset: 0; fill-opacity: 1; fill: #3c5236; }
+}
+
+/* Tasks post-it note: soft yellow, ruled lines every 44px (one line
+   per task row), so it reads like a lined notepad. */
+.postit {
+  background-color: #fff8b8;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 43px,
+    rgba(43, 38, 32, 0.16) 43px,
+    rgba(43, 38, 32, 0.16) 44px
+  );
 }
 
 /* Gentle star burst for the Atomic Habits reward moment. */

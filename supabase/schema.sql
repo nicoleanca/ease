@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.3 — day timeline, recurring tasks)
+-- Ease — Supabase schema (v2.9 — Tasks post-it note, drag-to-reorder)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -29,6 +29,8 @@ create table if not exists public.tasks (
   duration_minutes int check (duration_minutes > 0 and duration_minutes <= 720),
   follow_up text,
   done_dates date[] not null default '{}',
+  -- Manual order on the Tasks post-it note (10, 20, 30 …).
+  sort_order int,
   created_at timestamptz not null default now()
 );
 
@@ -66,6 +68,7 @@ alter table public.tasks add column if not exists start_time time;
 alter table public.tasks add column if not exists done_dates date[] not null default '{}';
 alter table public.tasks add column if not exists duration_minutes int check (duration_minutes > 0 and duration_minutes <= 720);
 alter table public.tasks add column if not exists follow_up text;
+alter table public.tasks add column if not exists sort_order int;
 alter table public.events add column if not exists area text not null default 'Personal events';
 alter table public.events add column if not exists is_birthday boolean not null default false;
 alter table public.goals add column if not exists area text not null default 'Personal events';
