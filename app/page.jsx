@@ -9,12 +9,11 @@ import { cn } from "../lib/utils";
 /* below is the single source of truth for section order (after the    */
 /* calendar, which is always first — it is the focal point). To       */
 /* reorder, hide or customise a section later, edit that one array.   */
-/* Order down the page: calendar + tiles together, then Tasks, then   */
-/* Today, then Goals. Chores is NOT a module — it is a life-area tab  */
-/* (see AREAS), just like Work, Sport or Cora. Tapping it filters    */
-/* the whole page.                                                    */
-/* ------------------------------------------------------------------ */
-const MODULES = ["calendar", "tasks", "today", "goals"];
+/* Order down the page: calendar + tiles together, then Tasks (60%)
+   and Notes (40%) side by side, then Today, then Goals. Chores is
+   NOT a module — it is a life-area tab (see AREAS), just like Work,
+   Sport or Cora. Tapping it filters the whole page. */
+const MODULES = ["calendar", "tasks", "notes", "today", "goals"];
 
 const FREQUENCIES = [
   { id: "daily", label: "Daily" },
@@ -71,6 +70,27 @@ const RO_PUBLIC_HOLIDAYS = new Set([
   "2027-05-03", "2027-06-01", "2027-06-21", "2027-08-15", "2027-11-30",
   "2027-12-01", "2027-12-25", "2027-12-26",
 ]);
+/* Names for the holidays above, so a public holiday can be labelled
+   on the day — e.g. 1 Dec 2026 is Romanian National Day. */
+const RO_PUBLIC_HOLIDAY_NAMES = {
+  "2026-01-01": "New Year's Day", "2026-01-02": "New Year's Day",
+  "2026-01-06": "Epiphany", "2026-01-07": "St John the Baptist",
+  "2026-04-13": "Easter Monday", "2026-05-01": "Labour Day",
+  "2026-06-01": "Children's Day", "2026-06-08": "Whit Monday",
+  "2026-08-15": "Assumption of Mary", "2026-11-30": "St Andrew's Day",
+  "2026-12-01": "Romanian National Day",
+  "2026-12-25": "Christmas Day", "2026-12-26": "Second Day of Christmas",
+  "2027-01-01": "New Year's Day", "2027-01-02": "New Year's Day",
+  "2027-01-06": "Epiphany", "2027-01-07": "St John the Baptist",
+  "2027-05-01": "Labour Day", "2027-05-03": "Easter Monday",
+  "2027-06-01": "Children's Day", "2027-06-21": "Whit Monday",
+  "2027-08-15": "Assumption of Mary", "2027-11-30": "St Andrew's Day",
+  "2027-12-01": "Romanian National Day",
+  "2027-12-25": "Christmas Day", "2027-12-26": "Second Day of Christmas",
+};
+function publicHolidayName(iso) {
+  return RO_PUBLIC_HOLIDAY_NAMES[iso] || null;
+}
 
 function timeToMinutes(t) {
   if (!t) return null;
@@ -168,10 +188,28 @@ function saveLocal(key, value) {
   }
 }
 
-function sampleTasks(todayISO) {
+/* Sample / demo data, used only when Supabase is not configured and
+   nothing is saved on this device yet. Clearly labelled as samples
+   in code, and deletable like any task or event. The story: Nicole
+   is in London 27 Nov – 6 Dec 2026, so there are NO Cora walks while
+   she is away — the walks start again when she is back in Romania
+   on 7 Dec, daily, 15 min in the morning and 30 min in the evening,
+   fed right after. The check-in reminder is on Sat 5 Dec at 18:50,
+   24 hours before the BA878 flight home on Sun 6 Dec. */
+function sampleTasks() {
   return [
-    { id: "t-sample-morning", title: "Walk Cora (morning)", done: false, due_date: todayISO, area: "Cora", start_time: "08:00", duration_minutes: 15, recurrence: "daily", frequency: "daily", follow_up: "Feed Cora", sort_order: 10, is_sample: true },
-    { id: "t-sample-evening", title: "Walk Cora (evening)", done: false, due_date: todayISO, area: "Cora", start_time: "18:30", duration_minutes: 30, recurrence: "daily", frequency: "daily", follow_up: "Feed Cora", sort_order: 20, is_sample: true },
+    { id: "t-sample-morning", title: "Walk Cora (morning)", done: false, due_date: "2026-12-07", area: "Cora", start_time: "08:00", duration_minutes: 15, recurrence: "daily", frequency: "daily", follow_up: "Feed Cora", sort_order: 10, is_sample: true },
+    { id: "t-sample-evening", title: "Walk Cora (evening)", done: false, due_date: "2026-12-07", area: "Cora", start_time: "18:30", duration_minutes: 30, recurrence: "daily", frequency: "daily", follow_up: "Feed Cora", sort_order: 20, is_sample: true },
+    { id: "t-sample-checkin", title: "Check in for BA878", done: false, due_date: "2026-12-05", area: "Holiday", start_time: "18:50", duration_minutes: 15, recurrence: "one-off", frequency: "one-off", follow_up: null, sort_order: 30, is_sample: true },
+  ];
+}
+function sampleEvents() {
+  return [
+    // London trip: a multi-day, all-day Holiday event, 27 Nov – 6 Dec.
+    { id: "e-sample-london", title: "London", day: "2026-11-27", end_day: "2026-12-06", start_time: null, end_time: null, area: "Holiday", is_sample: true },
+    // Flight home: BA878, Sun 6 Dec, LHR Terminal 3 → Bucharest (OTP),
+    // departing 18:50 London time, arriving 00:05 Mon 7 Dec local time.
+    { id: "e-sample-flight", title: "BA878 · London Heathrow → Bucharest", day: "2026-12-06", start_time: "18:50", end_time: null, notes: "Terminal 3. Arrives 00:05 Mon 7 Dec, Bucharest (OTP).", area: "Holiday", is_sample: true },
   ];
 }
 
@@ -225,20 +263,65 @@ function normaliseTask(t) {
     // after a walk. Shown on the timeline and in Today, under the task.
     follow_up: t.follow_up ? String(t.follow_up) : null,
     done_dates: Array.isArray(t.done_dates) ? t.done_dates : [],
-    // Manual order on the post-it note (10, 20, 30 …). Null sorts last.
+    // Manual order on the Tasks list (10, 20, 30 …). Null sorts last.
     sort_order: Number.isFinite(Number(t.sort_order)) ? Number(t.sort_order) : null,
+  };
+}
+/* A free note: a short title + a line or two of text. Not tied to
+   a day — just a note. Area is optional; a note with an area shows
+   under its tile, a note without one only under All. */
+function normaliseNote(n) {
+  return {
+    ...n,
+    title: n.title ? String(n.title) : "",
+    content: n.content ? String(n.content) : "",
+    area: AREA_IDS.includes(n.area) ? n.area : null,
   };
 }
 function normaliseEvent(e) {
   // A birthday is an event with area "Birthdays" (is_birthday marks the
   // same thing in the DB). Only its month and day recur, every year —
   // the stored year is just the date it was entered with.
+  // end_day is the last day of a multi-day event (e.g. a holiday
+  // spanning 27 Nov – 6 Dec); a one-day event has no end_day.
   const isBirthday = e.is_birthday === true || e.area === "Birthdays";
   return {
     ...e,
     area: AREA_IDS.includes(e.area) ? e.area : "Personal events",
     is_birthday: isBirthday,
+    end_day: e.end_day || null,
+    notes: e.notes ? String(e.notes) : null,
   };
+}
+/* Does this event fall on the given ISO date? Birthdays recur yearly
+   by month/day; a multi-day event covers every day from day to
+   end_day; a one-day event falls on its day only. */
+function eventOccursOn(e, iso) {
+  if (e.is_birthday) return isBirthdayOn(e, iso);
+  if (e.end_day) return iso >= e.day && iso <= e.end_day;
+  return e.day === iso;
+}
+/* All-day events: no start time (and not a birthday, which gets its
+   own 🎂 chip). Shown as a solid bar across the top of the day,
+   Outlook all-day-meeting style — e.g. the "London" holiday. */
+function isAllDayEvent(e) {
+  return !e.is_birthday && !e.start_time;
+}
+/* The all-day bars for one day, in display order: the public holiday
+   first ("Romanian National Day — public holiday"), then all-day
+   events (e.g. "London"). */
+function allDayBarsForDay(events, iso) {
+  const bars = [];
+  const holiday = publicHolidayName(iso);
+  if (holiday) {
+    bars.push({ key: `holiday-${iso}`, label: `${holiday} — public holiday`, area: null, kind: "public-holiday" });
+  }
+  events.forEach((e) => {
+    if (isAllDayEvent(e) && eventOccursOn(e, iso)) {
+      bars.push({ key: `e-${e.id}`, label: e.title, area: e.area, kind: "event" });
+    }
+  });
+  return bars;
 }
 // Does this birthday fall on the given ISO date, in any year?
 function isBirthdayOn(e, iso) {
@@ -275,9 +358,29 @@ export default function Home() {
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [goals, setGoals] = useState([]);
+  // `notes` is the per-day "How the day went" map (day -> text) used
+  // by the Today tile. `noteList` is the free Notes section: short
+  // notes, not tied to a day.
   const [notes, setNotes] = useState({});
+  const [noteList, setNoteList] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [reward, setReward] = useState(null);
+  // Notes section: adding + editing in place.
+  const [noteTitle, setNoteTitle] = useState("");
+  const [noteContent, setNoteContent] = useState("");
+  const [noteArea, setNoteArea] = useState("");
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editingNoteTitle, setEditingNoteTitle] = useState("");
+  const [editingNoteContent, setEditingNoteContent] = useState("");
+  const [editingNoteArea, setEditingNoteArea] = useState("");
+  // Fuller edit panel for one task row: time, area, duration,
+  // follow-on, due date.
+  const [fullEditKey, setFullEditKey] = useState(null);
+  const [fullEditDate, setFullEditDate] = useState("");
+  const [fullEditTime, setFullEditTime] = useState("");
+  const [fullEditDuration, setFullEditDuration] = useState("30");
+  const [fullEditArea, setFullEditArea] = useState("");
+  const [fullEditFollowUp, setFullEditFollowUp] = useState("");
 
   const [taskInput, setTaskInput] = useState("");
   const [taskDate, setTaskDate] = useState(todayISO);
@@ -290,7 +393,7 @@ export default function Home() {
   const [taskDuration, setTaskDuration] = useState("30");
   const [taskFollowUp, setTaskFollowUp] = useState("");
   const [taskError, setTaskError] = useState("");
-  // Post-it Tasks: inline editing, the "+" add row, drag-to-reorder.
+  // Tasks: inline editing, the "+" add row, drag-to-reorder.
   const [editingKey, setEditingKey] = useState(null);
   const [editingText, setEditingText] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -319,6 +422,10 @@ export default function Home() {
     setGoalArea(activeArea === "All" ? "" : activeArea);
     setGoalError("");
   }, [activeArea]);
+  // Notes area is optional, but defaults to the tile open at the time.
+  useEffect(() => {
+    setNoteArea(activeArea === "All" ? "" : activeArea);
+  }, [activeArea]);
   useEffect(() => {
     if (addOpen) setPostItArea(activeArea === "All" ? "" : activeArea);
   }, [activeArea, addOpen]);
@@ -343,15 +450,24 @@ export default function Home() {
         if (e.data) setEvents(e.data.map(normaliseEvent));
         if (g.data) setGoals(g.data.map(normaliseGoal));
         if (n.data) {
+          // The notes table holds two things: per-day notes (a day,
+          // no title — the Today tile's "How the day went") and free
+          // notes (a title, no day — the Notes section).
           const map = {};
-          n.data.forEach((row) => { map[row.day] = row.content; });
+          const list = [];
+          n.data.forEach((row) => {
+            if (row.title) list.push(normaliseNote(row));
+            else if (row.day) map[row.day] = row.content;
+          });
           setNotes(map);
+          setNoteList(list);
         }
       } else {
-        setTasks(loadLocal("ease-tasks", sampleTasks(todayISO)).map(normaliseTask));
-        setEvents(loadLocal("ease-events", []).map(normaliseEvent));
+        setTasks(loadLocal("ease-tasks", sampleTasks()).map(normaliseTask));
+        setEvents(loadLocal("ease-events", sampleEvents()).map(normaliseEvent));
         setGoals(loadLocal("ease-goals", SAMPLE_GOALS).map(normaliseGoal));
         setNotes(loadLocal("ease-notes", {}));
+        setNoteList(loadLocal("ease-note-list", []).map(normaliseNote));
       }
       setLoaded(true);
     }
@@ -362,6 +478,7 @@ export default function Home() {
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-events", events); }, [events, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-goals", goals); }, [goals, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-notes", notes); }, [notes, loaded]);
+  useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-note-list", noteList); }, [noteList, loaded]);
 
   /* ---------- derived data ---------- */
   const weekDays = useMemo(() => {
@@ -400,15 +517,19 @@ export default function Home() {
   // (Nicole's own holiday / time off). Other events during 9–18
   // still show on the timeline, in front of the line.
   const isPublicHoliday = RO_PUBLIC_HOLIDAYS.has(selectedDay);
-  const hasHolidayEvent = events.some((e) => e.day === selectedDay && e.area === "Holiday");
+  // A Holiday-area event covers every day in its span (a multi-day
+  // event has an end_day) — so the Work line is off for the whole
+  // London trip, 27 Nov – 6 Dec, not just its first day.
+  const hasHolidayEvent = events.some((e) => e.area === "Holiday" && eventOccursOn(e, selectedDay));
   const showWorkLine = isWeekdaySelected && !isPublicHoliday && !hasHolidayEvent
     && (activeArea === "All" || activeArea === "Work");
   const nowMinutes = isToday ? new Date().getHours() * 60 + new Date().getMinutes() : null;
 
   const inArea = (area) => activeArea === "All" || area === activeArea;
   // Birthdays recur yearly, so a birthday shows on its month/day in any year.
+  // Multi-day events (e.g. the London holiday) show on every day in their span.
   const dayEvents = events.filter(
-    (e) => inArea(e.area) && (e.day === selectedDay || isBirthdayOn(e, selectedDay))
+    (e) => inArea(e.area) && eventOccursOn(e, selectedDay)
   );
   // Upcoming birthdays, soonest first (next occurrence of each one).
   const upcomingBirthdays = useMemo(() => {
@@ -459,7 +580,7 @@ export default function Home() {
   const timedItemsForDay = (iso) => {
     const items = [];
     events.forEach((ev) => {
-      if (!inArea(ev.area) || ev.day !== iso || ev.is_birthday || !ev.start_time) return;
+      if (!inArea(ev.area) || !eventOccursOn(ev, iso) || ev.is_birthday || !ev.start_time) return;
       const startMin = timeToMinutes(ev.start_time);
       if (startMin === null) return;
       const endMin = ev.end_time ? timeToMinutes(ev.end_time) : startMin + 60;
@@ -479,7 +600,7 @@ export default function Home() {
   const showWorkLineForDay = (iso) => {
     const d = new Date(`${iso}T12:00:00`);
     return isWeekday(d) && !RO_PUBLIC_HOLIDAYS.has(iso)
-      && !events.some((e) => e.day === iso && e.area === "Holiday")
+      && !events.some((e) => e.area === "Holiday" && eventOccursOn(e, iso))
       && (activeArea === "All" || activeArea === "Work");
   };
   const untimedDayEvents = dayEvents.filter((e) => !e.is_birthday && !e.start_time);
@@ -524,7 +645,7 @@ export default function Home() {
   // Birthdays count on their month/day in any year, not just the stored year.
   const areasForDay = (iso) => {
     const set = new Set();
-    events.forEach((e) => { if (e.day === iso || isBirthdayOn(e, iso)) set.add(e.area); });
+    events.forEach((e) => { if (eventOccursOn(e, iso)) set.add(e.area); });
     tasks.forEach((t) => { if (taskOccursOn(t, iso)) set.add(t.area); });
     const d = new Date(`${iso}T12:00:00`);
     if (isWeekday(d)) set.add("Work");
@@ -557,8 +678,10 @@ export default function Home() {
     const stripped = { ...row };
     delete stripped.area;
     delete stripped.term;
+    delete stripped.title;
     delete stripped.is_chore;
     delete stripped.is_birthday;
+    delete stripped.end_day;
     delete stripped.frequency;
     delete stripped.recurrence;
     delete stripped.start_time;
@@ -653,6 +776,33 @@ export default function Home() {
     setTasks((prev) => prev.map((t) => (t.id === task.id ? next : t)));
     if (isSupabaseConfigured) {
       await supabase.from("tasks").update({ title }).eq("id", task.id);
+    }
+  }
+
+  // Fuller edit panel for one task row: due date, time, duration,
+  // area and follow-on. Saving updates the task itself (so a
+  // recurring task's details change on every day it falls on).
+  async function saveFullEdit(task) {
+    const next = {
+      ...task,
+      due_date: fullEditDate || task.due_date,
+      start_time: fullEditTime || null,
+      duration_minutes: fullEditTime ? Number(fullEditDuration) : null,
+      area: fullEditArea || task.area,
+      is_chore: fullEditArea === "Chores",
+      follow_up: fullEditFollowUp.trim() || null,
+    };
+    setFullEditKey(null);
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? normaliseTask(next) : t)));
+    if (isSupabaseConfigured) {
+      await supabase.from("tasks").update({
+        due_date: next.due_date,
+        start_time: next.start_time,
+        duration_minutes: next.duration_minutes,
+        area: next.area,
+        is_chore: next.is_chore,
+        follow_up: next.follow_up,
+      }).eq("id", task.id);
     }
   }
 
@@ -800,6 +950,118 @@ export default function Home() {
     }
   }
 
+  /* ---------- Notes section: short notes, not tied to a day ------- */
+  async function addNote(e) {
+    e.preventDefault();
+    const title = noteTitle.trim();
+    const content = noteContent.trim();
+    if (!title && !content) return;
+    const row = { title: title || null, content, area: noteArea || null, day: null };
+    const tempId = `n-${Date.now()}`;
+    setNoteList((prev) => [...prev, normaliseNote({ ...row, id: tempId })]);
+    setNoteTitle("");
+    setNoteContent("");
+    setNoteArea(activeArea === "All" ? "" : activeArea);
+    if (isSupabaseConfigured) {
+      const data = await insertRow("notes", row);
+      if (data) setNoteList((prev) => prev.map((n) => (n.id === tempId ? normaliseNote(data) : n)));
+    }
+  }
+
+  async function saveNoteItem(note) {
+    const title = editingNoteTitle.trim();
+    const content = editingNoteContent.trim();
+    const area = editingNoteArea || null;
+    setEditingNoteId(null);
+    if (!title && !content) return;
+    if (title === note.title && content === note.content && area === note.area) return;
+    const next = { ...note, title, content, area };
+    setNoteList((prev) => prev.map((n) => (n.id === note.id ? next : n)));
+    if (isSupabaseConfigured) {
+      await supabase.from("notes").update({ title, content, area }).eq("id", note.id);
+    }
+  }
+
+  async function deleteNoteItem(note) {
+    setNoteList((prev) => prev.filter((n) => n.id !== note.id));
+    if (isSupabaseConfigured) {
+      await supabase.from("notes").delete().eq("id", note.id);
+    }
+  }
+
+  // Notes — titled only "Notes". A short title + a line or two of
+  // text, not tied to a day. Tap the text to edit it in place, × to
+  // delete it. An area is optional; a note with an area shows under
+  // its tile, one without only under All.
+  function renderNotes() {
+    const visibleNotes = noteList.filter((n) => activeArea === "All" || n.area === activeArea);
+    return (
+      <section aria-labelledby="notes-heading">
+        <h2 id="notes-heading" className="text-lg font-semibold text-ink">Notes</h2>
+        <div className="mt-3 rounded-card border border-cream-300 bg-white p-4 shadow-sm sm:p-5">
+          {visibleNotes.length === 0 ? (
+            <p className="text-sm text-mutedink">No notes yet — add one below.</p>
+          ) : (
+            <ul className="list-none p-0">
+              {visibleNotes.map((n) => {
+                const editing = editingNoteId === n.id;
+                return (
+                  <li key={n.id} className="group flex min-h-[44px] items-start gap-2 border-b border-cream-200 py-2 last:border-0" style={{ borderLeft: n.area ? `4px solid ${areaColor(n.area)}` : undefined, paddingLeft: n.area ? "8px" : undefined }}>
+                    {editing ? (
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor={`note-title-${n.id}`} className="sr-only">Note title</label>
+                        <input id={`note-title-${n.id}`} autoFocus type="text" value={editingNoteTitle} onChange={(e) => setEditingNoteTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setEditingNoteId(null); }} placeholder="Title" className="min-h-[44px] w-full rounded-lg border border-cream-300 bg-white px-2" />
+                        <label htmlFor={`note-content-${n.id}`} className="sr-only">Note text</label>
+                        <textarea id={`note-content-${n.id}`} value={editingNoteContent} onChange={(e) => setEditingNoteContent(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setEditingNoteId(null); }} placeholder="A line or two…" className="mt-2 min-h-[64px] w-full rounded-lg border border-cream-300 bg-white px-2 py-2" />
+                        <label htmlFor={`note-area-${n.id}`} className="sr-only">Note area</label>
+                        <select id={`note-area-${n.id}`} value={editingNoteArea} onChange={(e) => setEditingNoteArea(e.target.value)} className="mt-2 min-h-[44px] rounded-lg border border-cream-300 bg-white px-2">
+                          <option value="">No area</option>
+                          {AREAS.map((a) => (<option key={a.id} value={a.id}>{a.id}</option>))}
+                        </select>
+                        <span className="mt-2 flex gap-2">
+                          <button type="button" onClick={() => saveNoteItem(n)} className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Save</button>
+                          <button type="button" onClick={() => setEditingNoteId(null)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-4 font-medium text-ink">Cancel</button>
+                        </span>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => { setEditingNoteId(n.id); setEditingNoteTitle(n.title); setEditingNoteContent(n.content); setEditingNoteArea(n.area || ""); }} aria-label={`Edit note ${n.title || "untitled"}`} className="min-w-0 flex-1 rounded-lg px-1 py-1 text-left">
+                        {n.title && <span className="block font-medium text-ink">{n.title}</span>}
+                        {n.content && <span className="block text-sm text-mutedink">{n.content}</span>}
+                        {n.area && <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: areaSoft(n.area), color: "#2b2620" }}>{n.area}</span>}
+                      </button>
+                    )}
+                    {/* Edit and delete only show on hover or keyboard
+                        focus, and always on touch devices — like Tasks. */}
+                    <span className="row-actions flex shrink-0 items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+                      {!editing && (
+                        <button type="button" onClick={() => { setEditingNoteId(n.id); setEditingNoteTitle(n.title); setEditingNoteContent(n.content); setEditingNoteArea(n.area || ""); }} aria-label={`Edit note ${n.title || "untitled"}`} title="Edit note" className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink">✎</button>
+                      )}
+                      <button type="button" onClick={() => deleteNoteItem(n)} aria-label={`Delete note ${n.title || "untitled"}`} className="flex min-h-[44px] w-8 shrink-0 items-center justify-center rounded-full text-lg text-[#a04a3e]">×</button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <form onSubmit={addNote} className="mt-3 flex flex-col gap-2">
+            <label htmlFor="note-title" className="sr-only">Note title</label>
+            <input id="note-title" type="text" value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} placeholder="Title" className="min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3" />
+            <label htmlFor="note-content" className="sr-only">Note text</label>
+            <textarea id="note-content" value={noteContent} onChange={(e) => setNoteContent(e.target.value)} placeholder="A line or two…" className="min-h-[64px] w-full rounded-xl border border-cream-300 bg-white px-3 py-2" />
+            <span className="flex flex-wrap gap-2">
+              <label htmlFor="note-area" className="sr-only">Note area (optional)</label>
+              <select id="note-area" value={noteArea} onChange={(e) => setNoteArea(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3">
+                <option value="">No area</option>
+                {AREAS.map((a) => (<option key={a.id} value={a.id}>{a.id}</option>))}
+              </select>
+              <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Add note</button>
+            </span>
+          </form>
+        </div>
+      </section>
+    );
+  }
+
   function goToToday() {
     setWeekOffset(0);
     setMonthOffset(0);
@@ -875,12 +1137,13 @@ export default function Home() {
   /* ---------- modules ---------- */
   /* Tasks for the selected period, after the calendar + tiles block.
      Today: the selected day. Week: the week shown, grouped by day.
-     Month: the month shown, grouped by day. This is the tasks list —
-     a post-it note, titled only "Tasks". */
+     Month: the month shown, grouped by day. Plain beige, like the
+     other sections — titled only "Tasks", one task per row, a simple
+     line under each row (a bottom border, no ruled background). */
   function renderPeriodTasks() {
-    // Tasks — a post-it note, titled only "Tasks". Ruled lines, one
-    // task per line, a little circle at the start of each line to
-    // tick (and cross through). Each row is coloured by its tile.
+    // Tasks — titled only "Tasks". One task per row, a little circle
+    // at the start of each row to tick (and cross through). Each row
+    // is coloured by its tile, with a line under it.
     const isGrouped = calendarView === "week" || calendarView === "month";
     const dayIsos = isGrouped
       ? [...new Set(periodEntries.map((e) => e.iso))]
@@ -889,26 +1152,28 @@ export default function Home() {
       const key = `${t.id}-${d}`;
       const done = isTaskDoneOn(t, d);
       const editing = editingKey === key;
+      const fullEditing = fullEditKey === key;
       const idx = dayKeys.indexOf(key);
       return (
         <li
           key={key}
-          draggable={!editing}
+          draggable={!editing && !fullEditing}
           onDragStart={(e) => { setDragKey(key); e.dataTransfer.effectAllowed = "move"; }}
           onDragEnd={() => { setDragKey(null); setDragOverKey(null); }}
           onDragOver={(e) => { e.preventDefault(); if (dragKey && dragKey !== key) setDragOverKey(key); }}
           onDrop={(e) => { e.preventDefault(); if (dragKey) moveTaskInDay(d, dragKey, key); setDragKey(null); setDragOverKey(null); }}
           className={cn(
-            "flex min-h-[44px] items-center gap-2 border-b py-1",
+            "group border-b py-1",
             dragOverKey === key && "bg-[#fff3a3]",
             dragKey === key && "opacity-50"
           )}
           style={{ borderColor: "rgba(43, 38, 32, 0.18)", borderLeft: `4px solid ${t.area ? areaColor(t.area) : "#6f675c"}` }}
         >
+          <div className="flex min-h-[44px] items-center gap-2">
           <span
             draggable
             onDragStart={(e) => { setDragKey(key); e.dataTransfer.effectAllowed = "move"; }}
-            className="flex min-h-[44px] w-6 shrink-0 cursor-grab touch-none items-center justify-center text-lg text-mutedink"
+            className="row-actions flex min-h-[44px] w-6 shrink-0 cursor-grab touch-none items-center justify-center text-lg text-mutedink opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
             role="button"
             tabIndex={0}
             aria-label={`Drag ${t.title} to reorder`}
@@ -947,18 +1212,72 @@ export default function Home() {
               {t.recurrence && t.recurrence !== "one-off" ? <span className="ml-1 text-xs text-mutedink">↻</span> : null}
             </button>
           )}
-          <span className="flex shrink-0 items-center">
+          {/* Only the circle and the text show by default — the drag
+              handle, reorder, edit and delete controls appear on
+              hover or keyboard focus, and always on touch devices
+              (no hover there). Cleaner by default, still reachable. */}
+          <span className="row-actions flex shrink-0 items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
             <button type="button" onClick={() => moveTaskInDay(d, key, dayKeys[idx - 1] ?? null)} disabled={idx <= 0} aria-label={`Move ${t.title} up`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink disabled:opacity-30">↑</button>
             <button type="button" onClick={() => { const next = dayKeys[idx + 1]; if (next) moveTaskInDay(d, key, dayKeys[idx + 2] ?? null); }} disabled={idx < 0 || idx >= dayKeys.length - 1} aria-label={`Move ${t.title} down`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink disabled:opacity-30">↓</button>
+            <button
+              type="button"
+              onClick={() => {
+                setFullEditKey(key);
+                setFullEditDate(t.due_date || "");
+                setFullEditTime(t.start_time || "");
+                setFullEditDuration(String(t.duration_minutes || 30));
+                setFullEditArea(t.area || "");
+                setFullEditFollowUp(t.follow_up || "");
+              }}
+              aria-label={`Edit details for ${t.title}`}
+              title="Edit details"
+              className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink"
+            >✎</button>
             <button type="button" onClick={() => deleteTask(t)} aria-label={`Delete ${t.title}`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-[#a04a3e]">×</button>
           </span>
+          </div>
+          {/* Fuller edit panel: due date, time, duration, area, follow-on. */}
+          {fullEditing && (
+            <div className="mt-1 rounded-xl border border-cream-300 bg-white p-3">
+              <div className="flex flex-wrap gap-2">
+                <label className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                  Due date
+                  <input type="date" value={fullEditDate} onChange={(e) => setFullEditDate(e.target.value)} aria-label={`Due date for ${t.title}`} className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal" />
+                </label>
+                <label className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                  Time
+                  <input type="time" value={fullEditTime} onChange={(e) => setFullEditTime(e.target.value)} aria-label={`Time for ${t.title}`} className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal" />
+                </label>
+                <label className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                  Lasts
+                  <select value={fullEditDuration} onChange={(e) => setFullEditDuration(e.target.value)} aria-label={`Duration for ${t.title}`} className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
+                    {[15, 30, 45, 60, 90].map((m) => (<option key={m} value={String(m)}>{m} min</option>))}
+                  </select>
+                </label>
+                <label className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                  Area
+                  <select value={fullEditArea} onChange={(e) => setFullEditArea(e.target.value)} aria-label={`Area for ${t.title}`} className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
+                    {AREAS.map((a) => (<option key={a.id} value={a.id}>{a.id}</option>))}
+                  </select>
+                </label>
+                <label className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                  Then
+                  <input type="text" value={fullEditFollowUp} onChange={(e) => setFullEditFollowUp(e.target.value)} placeholder="e.g. Feed Cora" aria-label={`Follow-on for ${t.title}`} className="mt-1 min-h-[44px] min-w-[120px] rounded-xl border border-cream-300 bg-white px-3 font-normal" />
+                </label>
+              </div>
+              <span className="mt-3 flex gap-2">
+                <button type="button" onClick={() => saveFullEdit(t)} className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Save</button>
+                <button type="button" onClick={() => setFullEditKey(null)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-4 font-medium text-ink">Cancel</button>
+              </span>
+            </div>
+          )}
         </li>
       );
     };
     return (
-      <section aria-labelledby="period-tasks-heading" className="mt-7">
+      <section aria-labelledby="period-tasks-heading">
         <h2 id="period-tasks-heading" className="text-lg font-semibold text-ink">Tasks</h2>
-        <div className="postit mt-3 rotate-[-0.5deg] rounded-sm p-4 pt-2 shadow-md sm:p-5 sm:pt-3">
+        <div className="mt-3 rounded-card border border-cream-300 bg-cream-200 p-4 shadow-sm sm:p-5">
           {dayIsos.map((iso) => {
             const dayEntries = periodEntries.filter((e) => e.iso === iso);
             const dayKeys = dayEntries.map((e) => `${e.task.id}-${e.iso}`);
@@ -976,6 +1295,9 @@ export default function Home() {
           })}
           {addOpen ? (
             <form onSubmit={addPostItTask} className="mt-1 flex min-h-[44px] flex-wrap items-center gap-2 border-b border-transparent py-1">
+              {/* Spacer the width of the drag handle, so the "+" sits
+                  in exactly the same column as the tick circles above. */}
+              <span className="w-6 shrink-0" aria-hidden="true" />
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-cream-300 bg-white text-base leading-none" aria-hidden="true">+</span>
               <label htmlFor="postit-task" className="sr-only">New task</label>
               <input id="postit-task" autoFocus type="text" value={postItInput} onChange={(e) => setPostItInput(e.target.value)} placeholder="New task…" className="min-h-[44px] min-w-[120px] flex-1 rounded-lg border border-cream-300 bg-white px-2" />
@@ -994,6 +1316,9 @@ export default function Home() {
               aria-label="Add a task"
               className="flex min-h-[44px] w-full items-center gap-2 py-1 text-left"
             >
+              {/* Same spacer as the add form: the "+" lines up with
+                  the tick circles on the rows above. */}
+              <span className="w-6 shrink-0" aria-hidden="true" />
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-mutedink bg-white text-lg leading-none text-mutedink" aria-hidden="true">+</span>
               <span className="sr-only">Add a task</span>
             </button>
@@ -1006,6 +1331,7 @@ export default function Home() {
 
   function renderModule(id) {
     if (id === "tasks") return renderPeriodTasks();
+    if (id === "notes") return renderNotes();
     if (id === "calendar") {
       return (
         <section key="calendar" aria-labelledby="calendar-heading" className="mt-0">
@@ -1093,6 +1419,23 @@ export default function Home() {
                   );
                 })}
               </div>
+              {/* All-day bars across the top of each day column,
+                  Outlook style — public holiday first, then all-day
+                  events (e.g. London) for that day. */}
+              <div className="grid" style={{ gridTemplateColumns: "48px repeat(7, minmax(0, 1fr))" }}>
+                <span aria-hidden="true" />
+                {weekDays.map((d) => {
+                  const iso = toISODate(d);
+                  const bars = allDayBarsForDay(events, iso);
+                  return (
+                    <div key={iso} className="flex flex-col gap-1 pb-1">
+                      {bars.map((bar) => (
+                        <div key={bar.key} role="note" aria-label={bar.label} title={bar.label} className="truncate rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight text-white" style={{ backgroundColor: bar.kind === "public-holiday" ? "#a04a3e" : areaColor(bar.area) }}>{bar.label}</div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
               <div className="grid" style={{ gridTemplateColumns: "48px repeat(7, minmax(0, 1fr))" }}>
                 <div aria-hidden="true">
                   {Array.from({ length: TIMELINE_END_HOUR - TIMELINE_START_HOUR + 1 }, (_, i) => TIMELINE_START_HOUR + i).map((h) => (
@@ -1152,6 +1495,7 @@ export default function Home() {
                   if (!d) return <span key={`blank-${i}`} aria-hidden="true" />;
                   const iso = toISODate(d);
                   const areas = areasForDay(iso);
+                  const bars = allDayBarsForDay(events, iso);
                   return (
                     <button
                       key={iso}
@@ -1159,7 +1503,7 @@ export default function Home() {
                       onClick={() => { setSelectedDay(iso); setWeekOffset(Math.round((mondayOfWeek(d) - mondayOfWeek(new Date())) / (7 * 24 * 60 * 60 * 1000))); setCalendarView("today"); }}
                       aria-current={iso === todayISO ? "date" : undefined}
                       aria-pressed={iso === selectedDay}
-                      aria-label={`${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${hasBirthdayOn(iso) ? ", birthday" : ""}`}
+                      aria-label={`${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${hasBirthdayOn(iso) ? ", birthday" : ""}${bars.length ? `, ${bars.map((b) => b.label).join(", ")}` : ""}`}
                       className={cn(
                         "flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-sm",
                         iso === selectedDay ? "border-sage-500 bg-sage-100 ring-2 ring-sage-500" : "border-transparent hover:bg-cream-200",
@@ -1172,6 +1516,9 @@ export default function Home() {
                           <span key={a} className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: areaColor(a) }} />
                         ))}
                       </span>
+                      {bars.map((bar) => (
+                        <span key={bar.key} title={bar.label} className="mt-0.5 w-full truncate rounded px-1 text-[9px] font-medium leading-tight text-white" style={{ backgroundColor: bar.kind === "public-holiday" ? "#a04a3e" : areaColor(bar.area) }}>{bar.label}</span>
+                      ))}
                     </button>
                   );
                 })}
@@ -1190,6 +1537,15 @@ export default function Home() {
                 🎂 {dayEvents.filter((e) => e.is_birthday).map((e) => e.title).join(" and ")} — Birthday today
               </p>
             )}
+            {/* All-day bars, Outlook style: a solid bar across the top
+                of the day — the public holiday, labelled with its name,
+                and any all-day event (e.g. London). Shown whatever
+                tile is selected: they describe the day itself. */}
+            {allDayBarsForDay(events, selectedDay).map((bar) => (
+              <div key={bar.key} role="note" aria-label={bar.label} className="mt-2 flex min-h-[32px] items-center rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ backgroundColor: bar.kind === "public-holiday" ? "#a04a3e" : areaColor(bar.area) }}>
+                {bar.label}
+              </div>
+            ))}
             {/* No scroll: only the hours that fit are shown; the arrows
                 move the window one hour up or down. */}
             <div className="mt-3 flex items-center justify-between gap-2" role="group" aria-label="Timeline hours">
@@ -1328,7 +1684,10 @@ export default function Home() {
                   {dayEvents.map((ev) => (
                     <li key={ev.id} className="flex min-h-[44px] items-center gap-2 border-b border-cream-300 py-2 last:border-0">
                       <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: areaColor(ev.area) }} aria-hidden="true" />
-                      <span className="flex-1 text-ink">{ev.is_birthday ? "🎂 " : ""}{ev.start_time ? `${ev.start_time.slice(0, 5)} — ` : ""}{ev.title}{ev.is_birthday ? " — Birthday" : ""}</span>
+                      <div className="flex-1">
+                        <span className="text-ink">{ev.is_birthday ? "🎂 " : ""}{ev.start_time ? `${ev.start_time.slice(0, 5)} — ` : ""}{ev.title}{ev.is_birthday ? " — Birthday" : ""}</span>
+                        {ev.notes ? <span className="block text-xs text-mutedink">{ev.notes}</span> : null}
+                      </div>
                       <button type="button" onClick={() => deleteEvent(ev)} aria-label={`Delete event ${ev.title}`} className="min-h-[44px] rounded-full px-3 text-sm text-[#a04a3e] hover:bg-cream-200">Delete</button>
                     </li>
                   ))}
@@ -1612,13 +1971,21 @@ export default function Home() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-[680px]">
-        {MODULES.filter((id) => id !== "calendar").map((id) => renderModule(id))}
-
-        <footer className="mt-10 text-center text-sm text-mutedink">
-          Ease — big days, bite-sized. · Untangle your day, one small step at a time.
-        </footer>
+      {/* Sections after the calendar + tiles share the calendar's
+          width: one shared page width, so the left and right edges
+          line up all the way down. Tasks (60%) and Notes (40%) sit
+          side by side; on a phone they stack, Tasks first. Today
+          and Goals follow, full width. */}
+      <div className="mt-7 flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:w-[60%]">{renderModule("tasks")}</div>
+        <div className="min-w-0 lg:w-[40%]">{renderModule("notes")}</div>
       </div>
+
+      {MODULES.filter((id) => id !== "calendar" && id !== "tasks" && id !== "notes").map((id) => renderModule(id))}
+
+      <footer className="mt-10 text-center text-sm text-mutedink">
+        Ease — big days, bite-sized. · Untangle your day, one small step at a time.
+      </footer>
     </main>
   );
 }

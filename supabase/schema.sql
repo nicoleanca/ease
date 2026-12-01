@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.9 — Tasks post-it note, drag-to-reorder)
+-- Ease — Supabase schema (v2.11 — aligned widths, Notes section)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -38,6 +38,9 @@ create table if not exists public.events (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   day date not null,
+  -- Last day of a multi-day event (e.g. a holiday spanning 27 Nov –
+  -- 6 Dec). Null for a one-day event.
+  end_day date,
   start_time time,
   end_time time,
   notes text,
@@ -70,14 +73,26 @@ alter table public.tasks add column if not exists duration_minutes int check (du
 alter table public.tasks add column if not exists follow_up text;
 alter table public.tasks add column if not exists sort_order int;
 alter table public.events add column if not exists area text not null default 'Personal events';
+alter table public.events add column if not exists end_day date;
 alter table public.events add column if not exists is_birthday boolean not null default false;
 alter table public.goals add column if not exists area text not null default 'Personal events';
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
+-- Notes section (v2.11): free notes have a title and an optional
+-- area, and are not tied to a day, so day is no longer required.
+alter table public.notes add column if not exists title text;
+alter table public.notes add column if not exists area text;
+alter table public.notes alter column day drop not null;
 
+-- Notes holds two things: per-day notes (a day, no title — the
+-- Today tile's "How the day went", one per day) and free notes (a
+-- title + a line or two, no day — the Notes section). A free note's
+-- area is optional; a note with an area shows under its tile.
 create table if not exists public.notes (
   id uuid primary key default gen_random_uuid(),
+  title text,
   content text not null default '',
-  day date not null,
+  area text,
+  day date,
   created_at timestamptz not null default now(),
   unique (day)
 );
@@ -116,3 +131,29 @@ insert into public.goals (title, description, progress, next_step, area, term) v
   ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Chores', 'long-term'),
   ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV', 'Work', 'long-term')
 on conflict do nothing;
+
+-- Starter sample events and tasks: Nicole's London trip, 27 Nov –
+-- 6 Dec 2026, the BA878 flight home, the check-in reminder, and
+-- Cora's walks from when she is back in Romania on 7 Dec. Each
+-- insert only runs if no row with the same title exists yet, so
+-- re-running this file never duplicates them — and they never
+-- overwrite live rows.
+insert into public.events (title, day, end_day, start_time, area)
+select 'London', '2026-11-27', '2026-12-06', null, 'Holiday'
+where not exists (select 1 from public.events where title = 'London');
+
+insert into public.events (title, day, start_time, notes, area)
+select 'BA878 · London Heathrow → Bucharest', '2026-12-06', '18:50', 'Terminal 3. Arrives 00:05 Mon 7 Dec, Bucharest (OTP).', 'Holiday'
+where not exists (select 1 from public.events where title = 'BA878 · London Heathrow → Bucharest');
+
+insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, follow_up, area, sort_order)
+select 'Walk Cora (morning)', '2026-12-07', '08:00', 15, 'daily', 'daily', 'Feed Cora', 'Cora', 10
+where not exists (select 1 from public.tasks where title = 'Walk Cora (morning)');
+
+insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, follow_up, area, sort_order)
+select 'Walk Cora (evening)', '2026-12-07', '18:30', 30, 'daily', 'daily', 'Feed Cora', 'Cora', 20
+where not exists (select 1 from public.tasks where title = 'Walk Cora (evening)');
+
+insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, area, sort_order)
+select 'Check in for BA878', '2026-12-05', '18:50', 15, 'one-off', 'one-off', 'Holiday', 30
+where not exists (select 1 from public.tasks where title = 'Check in for BA878');

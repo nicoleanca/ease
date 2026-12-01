@@ -50,17 +50,14 @@ body {
   100% { stroke-dashoffset: 0; fill-opacity: 1; fill: #3c5236; }
 }
 
-/* Tasks post-it note: soft yellow, ruled lines every 44px (one line
-   per task row), so it reads like a lined notepad. */
-.postit {
-  background-color: #fff8b8;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 43px,
-    rgba(43, 38, 32, 0.16) 43px,
-    rgba(43, 38, 32, 0.16) 44px
-  );
+/* Row actions (drag handle, reorder, edit, delete) only show on
+   hover or keyboard focus, so lists look clean. On touch devices
+   there is no hover, so they are always visible. */
+.row-actions {
+  transition: opacity 0.15s ease;
+}
+@media (hover: none) {
+  .row-actions { opacity: 1 !important; }
 }
 
 /* Gentle star burst for the Atomic Habits reward moment. */
