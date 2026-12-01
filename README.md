@@ -111,3 +111,5 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 3. Update the README description to the revised wording.
 4. Open it on my phone, add it to my home screen, and start using it daily.
 5. Later: habits, Apple Calendar, reminders, and agents.
+
+<!-- deploy trigger: Vercel reconnected to nicoleanca/ease on 2026-12-01 -->
