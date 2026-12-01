@@ -8,6 +8,11 @@ create table if not exists public.tasks (
   done boolean not null default false,
   due_date date,
   area text not null default 'Personal events',
+  -- Chores are tasks whose area is 'Chores' (household chores for the
+  -- Apartment goal); is_chore marks the same thing, and frequency says
+  -- how often the chore happens (daily / weekly / one-off).
+  is_chore boolean not null default false,
+  frequency text check (frequency in ('daily', 'weekly', 'one-off')),
   created_at timestamptz not null default now()
 );
 
@@ -35,6 +40,8 @@ create table if not exists public.goals (
 
 -- v2 migration for databases created with the v1 schema.
 alter table public.tasks add column if not exists area text not null default 'Personal events';
+alter table public.tasks add column if not exists is_chore boolean not null default false;
+alter table public.tasks add column if not exists frequency text check (frequency in ('daily', 'weekly', 'one-off'));
 alter table public.events add column if not exists area text not null default 'Personal events';
 alter table public.goals add column if not exists area text not null default 'Personal events';
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
@@ -78,6 +85,6 @@ create policy "anon all notes" on public.notes
 insert into public.goals (title, description, progress, next_step, area, term) values
   ('Creative atelier', 'Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.', 10, 'Book one pottery session for myself', 'Creative', 'long-term'),
   ('Psychology degree', 'A psychology bachelor''s (licenta) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.', 5, 'Compare the IFR timetables for Spiru Haret and Titu Maiorescu', 'Personal events', 'long-term'),
-  ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Personal events', 'long-term'),
+  ('Apartment', 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.', 20, 'Turn the balcony into a creative space', 'Chores', 'long-term'),
   ('Product Owner / Project Manager', 'Move from engineering into a delivery / product role.', 30, 'Add one GenO Scrum Master story to the CV', 'Work', 'long-term')
 on conflict do nothing;

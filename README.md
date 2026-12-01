@@ -14,12 +14,13 @@ Ease is a calm personal planner that eases mental load and keeps you organised, 
 ## What it does (v2)
 
 - **Warm Minimal design** — warm cream background, sage green actions, soft pastel accents, built with Tailwind CSS + shadcn/ui. A handwritten "Ease" logo writes itself once when the page first loads, then stays still.
-- **Life tabs** — All, Work, Sport, Creative, Holiday, Personal events, and Cora (my dog). Tap a tab and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals.
-- **Week strip across the top** — a summary of everything together, colour-coded per life area, with a legend. Left/right arrows move between past, present and future weeks, and a Today button jumps back to the current week.
-- **Month view** — a collapsible whole-month calendar, colour-coded the same way, with its own month arrows.
+- **Life tabs** — All, Work, Sport, Creative, Holiday, Personal events, Chores, and Cora (my dog). Tap a tab and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals.
+- **Every task has an area** — Work, Sport, Creative, Holiday, Personal events, Chores or Cora. No uncategorised tasks: when you add a task you pick its area (it defaults to the tab you have open), and an old task with no area is flagged "Needs an area".
+- **Week / Month toggle** — at the top, next to the calendar heading, a Week / Month toggle switches between the two views. **Week** is a summary of everything together, colour-coded per life area, with a legend; left/right arrows move between past, present and future weeks, and a Today button jumps back to the current week. **Month** is the whole-month calendar, colour-coded the same way, with its own month arrows and the selected day highlighted. Only one view is shown at a time.
 - **Today, in one tile** — a to-do list to cross off, with a progress ring, an "x of y done" counter and a streak. Gamified the Atomic Habits way: after every bite-sized task you get a small reward prompt — for example, walk Cora after a task you didn't enjoy — so finishing a step trains your brain to do more.
+- **Chores is a life-area tab** — not a separate tile. Tap Chores and the week, Today, tasks and goals filter to household chores for the Apartment goal: reorganising, redecorating, keeping it tidy. Add a chore with how often it happens (daily / weekly / one-off), tick it off, and get the same small Atomic Habits reward as a task. Chores are tasks with area "Chores", stored in the `tasks` table (marked `is_chore`), so running `supabase/schema.sql` again adds the two new columns.
 - **Goals, long-term and short-term** — progress bars, a slider to update progress, and a next step for each goal. Add a goal with its area and term.
-- **Modular home page** — Week, Today, Tasks and Goals are separate sections, built so they can be reordered, hidden and customised later.
+- **Modular home page** — Week, Today, Tasks and Goals are separate sections, built so they can be reordered, hidden and customised later. Chores is a life-area tab, not a section.
 
 Data is saved in Supabase (hosted Postgres) so it stays in sync across phone and laptop. If Supabase isn't configured yet, the app falls back to saving on the device only, and says so on screen.
 
@@ -55,7 +56,7 @@ update public.goals
 set title = 'Apartment',
     description = 'My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.',
     next_step = 'Turn the balcony into a creative space',
-    area = 'Personal events',
+    area = 'Chores',
     term = 'long-term'
 where title = 'Grandparents'' apartment';
 ```
@@ -145,10 +146,11 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 - Chose **Tailwind CSS + shadcn/ui** as the design system, and the look **Warm Minimal** — warm cream with sage. I picked it from a preview with three moods to choose from (Pastel Bloom and Soft Dusk were the others); the preview is kept in my Library for inspiration.
 - The handwritten "Ease" logo writes itself once when the page first loads, then stays still.
 - The home page is modular — Week, Today, Tasks, Goals as separate sections — so I can reorder, hide and customise them later.
-- Everything is user-inputted, with long-term and short-term goals, and tabs for each part of my life: Work, Sport, Creative, Holiday, Personal events, and Cora (my dog).
-- The week strip is a colour-coded summary of everything, with arrows to move between weeks and a whole-month view to zoom out.
+- Everything is user-inputted, with long-term and short-term goals, and tabs for each part of my life: Work, Sport, Creative, Holiday, Personal events, Chores, and Cora (my dog).
+- The week strip is a colour-coded summary of everything, with arrows to move between weeks, and a Week / Month toggle next to the heading to switch to the whole-month view.
 - Today is one tile: a to-do list to cross off, gamified with a progress ring, a streak, and a small reward after each bite-sized task — Atomic Habits style, e.g. walk Cora after a task I didn't enjoy.
 - The "Grandparents' apartment" goal is now my own apartment, called **Apartment** — reorganising, redecorating, keeping it tidy, household chores. The IKEA PAX wardrobe is done, so its next step is turning the balcony into a creative space.
 - Fixed a v1 bug: the Work 9:00–18:00 block no longer shows "No events yet for this day" underneath it.
+- Added **Chores as a life-area tab** (with its own terracotta colour in the legend and week dots): household chores for the Apartment goal, with daily / weekly / one-off frequency, ticked off with the same small reward as a task. A chore is a task with area "Chores", stored in the `tasks` table (marked `is_chore`), so running `supabase/schema.sql` again adds the two new columns. Every task now needs an area — the add-task form asks for one (defaulting to the open tab), and old tasks without an area are flagged "Needs an area".
 
 <!-- deploy trigger: Vercel reconnected to nicoleanca/ease on 2026-12-01 -->

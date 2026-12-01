@@ -8,8 +8,18 @@ import { cn } from "../lib/utils";
 /* Ease v2 — Warm Minimal. Home page is modular: the MODULES array    */
 /* below is the single source of truth for section order. To reorder, */
 /* hide or customise a section later, edit that one array.            */
+/* Chores is NOT a module — it is a life-area tab (see AREAS), just   */
+/* like Work, Sport or Cora. Tapping it filters the whole page.       */
 /* ------------------------------------------------------------------ */
 const MODULES = ["week", "today", "tasks", "goals"];
+
+const FREQUENCIES = [
+  { id: "daily", label: "Daily" },
+  { id: "weekly", label: "Weekly" },
+  { id: "one-off", label: "One-off" },
+];
+const FREQUENCY_IDS = FREQUENCIES.map((f) => f.id);
+const frequencyLabel = (id) => (FREQUENCIES.find((f) => f.id === id) || {}).label || "";
 
 const AREAS = [
   { id: "Work", color: "#5f7f52", soft: "#e2eadd" },
@@ -18,6 +28,7 @@ const AREAS = [
   { id: "Holiday", color: "#a5762e", soft: "#f5e9d3" },
   { id: "Personal events", color: "#7a6ab0", soft: "#e9e4f6" },
   { id: "Cora", color: "#3f8f6a", soft: "#dff0e7" },
+  { id: "Chores", color: "#a15c3f", soft: "#f3e2d9" },
 ];
 const AREA_IDS = AREAS.map((a) => a.id);
 const areaColor = (id) => (AREAS.find((a) => a.id === id) || {}).color || "#6f675c";
@@ -78,7 +89,7 @@ function saveLocal(key, value) {
 const SAMPLE_GOALS = [
   { id: "g1", title: "Creative atelier", description: "Pottery, painting, embroidery, bead bracelets, keychains and tiles — a calm space away from corporate stress.", progress: 10, next_step: "Book one pottery session for myself", area: "Creative", term: "long-term" },
   { id: "g2", title: "Psychology degree", description: "A psychology bachelor's (licență) in Bucharest, IFR, at Spiru Haret or Titu Maiorescu — and work with children one day.", progress: 5, next_step: "Compare the IFR timetables for Spiru Haret and Titu Maiorescu", area: "Personal events", term: "long-term" },
-  { id: "g3", title: "Apartment", description: "My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.", progress: 20, next_step: "Turn the balcony into a creative space", area: "Personal events", term: "long-term" },
+  { id: "g3", title: "Apartment", description: "My own apartment in Bucharest: reorganising, redecorating, keeping it tidy, and general household chores.", progress: 20, next_step: "Turn the balcony into a creative space", area: "Chores", term: "long-term" },
   { id: "g4", title: "Product Owner / Project Manager", description: "Move from engineering into a delivery / product role.", progress: 30, next_step: "Add one GenO Scrum Master story to the CV", area: "Work", term: "long-term" },
 ];
 
@@ -90,7 +101,20 @@ function normaliseGoal(g) {
   };
 }
 function normaliseTask(t) {
-  return { ...t, area: AREA_IDS.includes(t.area) ? t.area : "Personal events" };
+  // Every task belongs to one life area — Work, Sport, Creative, Holiday,
+  // Personal events, Chores or Cora. A task with no (or an unknown) area
+  // keeps area null so the UI can flag it as "Needs an area" instead of
+  // silently filing it somewhere. A chore is a task whose area is Chores
+  // (is_chore is kept as a marker in the DB for the same thing).
+  let area = AREA_IDS.includes(t.area) ? t.area : null;
+  const isChore = t.is_chore === true || area === "Chores";
+  if (isChore && !area) area = "Chores";
+  return {
+    ...t,
+    area,
+    is_chore: isChore,
+    frequency: FREQUENCY_IDS.includes(t.frequency) ? t.frequency : null,
+  };
 }
 function normaliseEvent(e) {
   return { ...e, area: AREA_IDS.includes(e.area) ? e.area : "Personal events" };
@@ -100,7 +124,8 @@ export default function Home() {
   const todayISO = useMemo(() => toISODate(new Date()), []);
   const [selectedDay, setSelectedDay] = useState(todayISO);
   const [weekOffset, setWeekOffset] = useState(0);
-  const [showMonth, setShowMonth] = useState(false);
+  // Week / Month toggle: only one calendar view is shown at a time.
+  const [calendarView, setCalendarView] = useState("week");
   const [monthOffset, setMonthOffset] = useState(0);
   const [activeArea, setActiveArea] = useState("All");
   const [tasks, setTasks] = useState([]);
@@ -112,7 +137,12 @@ export default function Home() {
 
   const [taskInput, setTaskInput] = useState("");
   const [taskDate, setTaskDate] = useState(todayISO);
-  const [taskArea, setTaskArea] = useState("Personal events");
+  // Area is required for every task — no uncategorised tasks. It defaults
+  // to the currently selected tab (see the effect below); on "All" the
+  // user must pick one in the form.
+  const [taskArea, setTaskArea] = useState("");
+  const [taskFrequency, setTaskFrequency] = useState("daily");
+  const [taskError, setTaskError] = useState("");
   const [eventTitle, setEventTitle] = useState("");
   const [eventTime, setEventTime] = useState("");
   const [eventArea, setEventArea] = useState("Personal events");
@@ -120,6 +150,12 @@ export default function Home() {
   const [goalNextStep, setGoalNextStep] = useState("");
   const [goalArea, setGoalArea] = useState("Personal events");
   const [goalTerm, setGoalTerm] = useState("long-term");
+
+  // Default the add-task area to the selected tab (blank on "All").
+  useEffect(() => {
+    setTaskArea(activeArea === "All" ? "" : activeArea);
+    setTaskError("");
+  }, [activeArea]);
 
   /* ---------- load ---------- */
   useEffect(() => {
@@ -190,6 +226,8 @@ export default function Home() {
 
   const inArea = (area) => activeArea === "All" || area === activeArea;
   const dayEvents = events.filter((e) => e.day === selectedDay && inArea(e.area));
+  // Chores are tasks with area "Chores", so they show up here like any
+  // other task when the Chores tab (or All) is selected.
   const dayTasks = tasks.filter((t) => (!t.due_date || t.due_date === selectedDay) && inArea(t.area));
   const filteredTasks = tasks.filter((t) => inArea(t.area));
   const filteredGoals = goals.filter((g) => inArea(g.area));
@@ -231,6 +269,8 @@ export default function Home() {
     const stripped = { ...row };
     delete stripped.area;
     delete stripped.term;
+    delete stripped.is_chore;
+    delete stripped.frequency;
     const retry = await supabase.from(table).insert(stripped).select().single();
     return retry.data || null;
   }
@@ -240,7 +280,20 @@ export default function Home() {
     e.preventDefault();
     const title = taskInput.trim();
     if (!title) return;
-    const row = { title, done: false, due_date: taskDate, area: taskArea };
+    if (!taskArea) {
+      setTaskError("Please choose an area for this task — every task belongs to Work, Sport, Creative, Holiday, Personal events, Chores or Cora.");
+      return;
+    }
+    setTaskError("");
+    const row = {
+      title,
+      done: false,
+      due_date: taskDate,
+      area: taskArea,
+      // A chore is a task with area "Chores" (is_chore marks the same thing
+      // in the DB); chores also carry how often they happen.
+      ...(taskArea === "Chores" ? { is_chore: true, frequency: taskFrequency } : {}),
+    };
     if (isSupabaseConfigured) {
       const data = await insertRow("tasks", row);
       if (data) setTasks((prev) => [...prev, normaliseTask(data)]);
@@ -331,11 +384,37 @@ export default function Home() {
   function renderModule(id) {
     if (id === "week") {
       return (
-        <section key="week" aria-labelledby="week-heading" className="mt-7">
-          <div className="flex items-end justify-between gap-3">
-            <h2 id="week-heading" className="text-lg font-semibold text-ink">This week</h2>
-            <p className="text-sm text-mutedink">{weekLabel}</p>
+        <section key="week" aria-labelledby="calendar-heading" className="mt-7">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 id="calendar-heading" className="text-lg font-semibold text-ink">{calendarView === "month" ? "Month" : "Week"}</h2>
+            <div className="flex min-h-[44px] rounded-full border border-cream-300 bg-white p-1" role="group" aria-label="Calendar view">
+              <button
+                type="button"
+                onClick={() => setCalendarView("week")}
+                aria-pressed={calendarView === "week"}
+                className={cn(
+                  "min-h-[36px] rounded-full px-4 text-sm font-medium",
+                  calendarView === "week" ? "bg-sage-600 text-white" : "text-ink hover:bg-cream-200"
+                )}
+              >
+                Week
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarView("month")}
+                aria-pressed={calendarView === "month"}
+                className={cn(
+                  "min-h-[36px] rounded-full px-4 text-sm font-medium",
+                  calendarView === "month" ? "bg-sage-600 text-white" : "text-ink hover:bg-cream-200"
+                )}
+              >
+                Month
+              </button>
+            </div>
           </div>
+          {calendarView === "week" ? (
+            <>
+          <p className="mt-1 text-sm text-mutedink">{weekLabel}</p>
           <div className="mt-3 flex items-center gap-2">
             <button type="button" onClick={() => setWeekOffset((o) => o - 1)} aria-label="Previous week" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 bg-white text-xl text-ink hover:bg-cream-200">‹</button>
             <div className="grid flex-1 grid-cols-7 gap-1.5" role="group" aria-label="Days of this week">
@@ -379,59 +458,57 @@ export default function Home() {
             <button type="button" onClick={goToToday} className="ml-auto min-h-[44px] rounded-full border border-sage-500 px-4 text-sm font-medium text-sage-700 hover:bg-sage-100">Today</button>
           </div>
 
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={() => setShowMonth((s) => !s)}
-              aria-expanded={showMonth}
-              aria-controls="month-view"
-              className="flex min-h-[44px] w-full items-center justify-between rounded-2xl border border-cream-300 bg-white px-4 text-left font-medium text-ink hover:bg-cream-200"
-            >
-              <span>{showMonth ? "Hide month view" : "See the whole month"}</span>
-              <span aria-hidden="true">{showMonth ? "▴" : "▾"}</span>
-            </button>
-            {showMonth && (
-              <div id="month-view" className="mt-3 rounded-2xl border border-cream-300 bg-white p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <button type="button" onClick={() => setMonthOffset((o) => o - 1)} aria-label="Previous month" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 text-xl hover:bg-cream-200">‹</button>
-                  <h3 className="text-base font-semibold text-ink">{MONTHS[monthCursor.getMonth()]} {monthCursor.getFullYear()}</h3>
-                  <button type="button" onClick={() => setMonthOffset((o) => o + 1)} aria-label="Next month" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 text-xl hover:bg-cream-200">›</button>
-                </div>
-                <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs font-medium uppercase text-mutedink" aria-hidden="true">
-                  {DOW.map((d) => (<span key={d}>{d}</span>))}
-                </div>
-                <div className="mt-1 grid grid-cols-7 gap-1" role="group" aria-label={`Calendar for ${MONTHS[monthCursor.getMonth()]} ${monthCursor.getFullYear()}`}>
-                  {monthCells.map((d, i) => {
-                    if (!d) return <span key={`blank-${i}`} aria-hidden="true" />;
-                    const iso = toISODate(d);
-                    const areas = areasForDay(iso);
-                    return (
-                      <button
-                        key={iso}
-                        type="button"
-                        onClick={() => { setSelectedDay(iso); setWeekOffset(Math.round((mondayOfWeek(d) - mondayOfWeek(new Date())) / (7 * 24 * 60 * 60 * 1000))); }}
-                        aria-current={iso === todayISO ? "date" : undefined}
-                        aria-pressed={iso === selectedDay}
-                        aria-label={d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
-                        className={cn(
-                          "flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-sm",
-                          iso === selectedDay ? "border-sage-500 bg-sage-100 ring-2 ring-sage-500" : "border-transparent hover:bg-cream-200",
-                          iso === todayISO && "font-bold"
-                        )}
-                      >
-                        <span>{d.getDate()}</span>
-                        <span className="flex min-h-[6px] gap-0.5" aria-hidden="true">
-                          {areas.slice(0, 3).map((a) => (
-                            <span key={a} className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: areaColor(a) }} />
-                          ))}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            </>
+          ) : (
+            <div className="mt-3 rounded-2xl border border-cream-300 bg-white p-4">
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" onClick={() => setMonthOffset((o) => o - 1)} aria-label="Previous month" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 text-xl hover:bg-cream-200">‹</button>
+                <h3 className="text-base font-semibold text-ink">{MONTHS[monthCursor.getMonth()]} {monthCursor.getFullYear()}</h3>
+                <button type="button" onClick={() => setMonthOffset((o) => o + 1)} aria-label="Next month" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 text-xl hover:bg-cream-200">›</button>
               </div>
-            )}
-          </div>
+              <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs font-medium uppercase text-mutedink" aria-hidden="true">
+                {DOW.map((d) => (<span key={d}>{d}</span>))}
+              </div>
+              <div className="mt-1 grid grid-cols-7 gap-1" role="group" aria-label={`Calendar for ${MONTHS[monthCursor.getMonth()]} ${monthCursor.getFullYear()}`}>
+                {monthCells.map((d, i) => {
+                  if (!d) return <span key={`blank-${i}`} aria-hidden="true" />;
+                  const iso = toISODate(d);
+                  const areas = areasForDay(iso);
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => { setSelectedDay(iso); setWeekOffset(Math.round((mondayOfWeek(d) - mondayOfWeek(new Date())) / (7 * 24 * 60 * 60 * 1000))); }}
+                      aria-current={iso === todayISO ? "date" : undefined}
+                      aria-pressed={iso === selectedDay}
+                      aria-label={d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
+                      className={cn(
+                        "flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-sm",
+                        iso === selectedDay ? "border-sage-500 bg-sage-100 ring-2 ring-sage-500" : "border-transparent hover:bg-cream-200",
+                        iso === todayISO && "font-bold"
+                      )}
+                    >
+                      <span>{d.getDate()}</span>
+                      <span className="flex min-h-[6px] gap-0.5" aria-hidden="true">
+                        {areas.slice(0, 3).map((a) => (
+                          <span key={a} className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: areaColor(a) }} />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+                {AREAS.map((a) => (
+                  <span key={a.id} className="flex items-center gap-1.5 text-xs text-mutedink">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: a.color }} aria-hidden="true" />
+                    {a.id}
+                  </span>
+                ))}
+                <button type="button" onClick={goToToday} className="ml-auto min-h-[44px] rounded-full border border-sage-500 px-4 text-sm font-medium text-sage-700 hover:bg-sage-100">Today</button>
+              </div>
+            </div>
+          )}
         </section>
       );
     }
@@ -514,23 +591,45 @@ export default function Home() {
                     <li key={t.id} className="flex min-h-[44px] items-center gap-3 border-b border-cream-300 py-2 last:border-0">
                       <input type="checkbox" checked={!!t.done} onChange={() => toggleTask(t)} aria-label={`Mark ${t.title} as done`} className="h-6 w-6 shrink-0 accent-[#5f7f52]" />
                       <span className={cn("flex-1 text-ink", t.done && "text-mutedink line-through")}>{t.title}</span>
-                      <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: areaColor(t.area) }} title={t.area} aria-hidden="true" />
+                      {t.frequency && (
+                        <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: areaSoft("Chores"), color: "#2b2620" }}>{frequencyLabel(t.frequency)}</span>
+                      )}
+                      {t.area ? (
+                        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: areaColor(t.area) }} title={t.area} aria-hidden="true" />
+                      ) : (
+                        <span className="rounded-full bg-[#fdf3d7] px-2 py-0.5 text-xs font-medium text-[#7a5b12]">Needs an area</span>
+                      )}
                       <button type="button" onClick={() => deleteTask(t)} aria-label={`Delete task ${t.title}`} className="min-h-[44px] rounded-full px-3 text-sm text-[#a04a3e] hover:bg-cream-200">Delete</button>
                     </li>
                   ))}
                 </ul>
               )}
-              <form onSubmit={addTask} className="mt-3 flex flex-wrap gap-2">
+              <form onSubmit={addTask} className="mt-3 flex flex-wrap items-center gap-2">
                 <label htmlFor="task-title" className="sr-only">Task title</label>
                 <input id="task-title" type="text" value={taskInput} onChange={(e) => setTaskInput(e.target.value)} placeholder="Add a task…" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
                 <label htmlFor="task-date" className="sr-only">Task date</label>
                 <input id="task-date" type="date" value={taskDate} onChange={(e) => setTaskDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
-                <label htmlFor="task-area" className="sr-only">Task area</label>
-                <select id="task-area" value={taskArea} onChange={(e) => setTaskArea(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3">
-                  {AREAS.map((a) => (<option key={a.id} value={a.id}>{a.id}</option>))}
-                </select>
-                <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Add</button>
+                <label htmlFor="task-area" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
+                  Area <span aria-hidden="true">*</span>
+                  <select id="task-area" value={taskArea} onChange={(e) => { setTaskArea(e.target.value); setTaskError(""); }} required aria-invalid={taskError ? true : undefined} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
+                    <option value="">Choose an area…</option>
+                    {AREAS.map((a) => (<option key={a.id} value={a.id}>{a.id}</option>))}
+                  </select>
+                </label>
+                {taskArea === "Chores" && (
+                  <label htmlFor="task-frequency" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
+                    How often
+                    <select id="task-frequency" value={taskFrequency} onChange={(e) => setTaskFrequency(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
+                      {FREQUENCIES.map((f) => (<option key={f.id} value={f.id}>{f.label}</option>))}
+                    </select>
+                  </label>
+                )}
+                <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">{taskArea === "Chores" ? "Add chore" : "Add"}</button>
               </form>
+              {taskError && (
+                <p className="mt-2 text-sm font-medium text-[#a04a3e]" role="alert">{taskError}</p>
+              )}
+              <p className="mt-1 text-sm text-mutedink">Every task needs an area — it defaults to the tab you have open.</p>
             </div>
 
             {firstGoal && firstGoal.next_step && (
@@ -568,7 +667,14 @@ export default function Home() {
                         <span className="text-sm text-mutedink"> · {new Date(`${t.due_date}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>
                       )}
                     </span>
-                    <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: areaSoft(t.area), color: "#2b2620" }}>{t.area}</span>
+                    {t.frequency && (
+                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: areaSoft("Chores"), color: "#2b2620" }}>{frequencyLabel(t.frequency)}</span>
+                    )}
+                    {t.area ? (
+                      <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: areaSoft(t.area), color: "#2b2620" }}>{t.area}</span>
+                    ) : (
+                      <span className="rounded-full bg-[#fdf3d7] px-2 py-0.5 text-xs font-medium text-[#7a5b12]">Needs an area</span>
+                    )}
                     <button type="button" onClick={() => deleteTask(t)} aria-label={`Delete task ${t.title}`} className="min-h-[44px] rounded-full px-3 text-sm text-[#a04a3e] hover:bg-cream-200">Delete</button>
                   </li>
                 ))}
