@@ -1,2 +1,113 @@
-# ease
-Big days, bite-sized. Ease is a calm personal planner that turns big, daunting days and goals into small, bite-sized steps you can actually do.
+# Ease
+
+**Ease — big days, bite-sized.**
+
+Ease is a calm personal planner that eases mental load and keeps you organised, turning big daunting days and goals into bite-sized steps, so you get time back, feel inspired, and empowered.
+
+> Built with Muse, Meta's personal AI agent, as a planning and building partner — from the first idea, through naming and branding, to the live app.
+
+## What it does
+
+- **Week strip across the top** — Monday to Sunday, today ringed, dots on days with events. Tap a day to see its events.
+- **Today, in depth** — that day's events (with the 9:00–18:00 work block), tasks to tick off, one small step from a goal, and a note for how the day went.
+- **Tasks** — add, tick off and delete, with a due date.
+- **Goals** — progress bars, a slider to update progress, and a next step for each goal.
+
+Data is saved in Supabase (hosted Postgres) so it stays in sync across phone and laptop. If Supabase isn't configured yet, the app falls back to saving on the device only, and says so on screen.
+
+## Run it locally
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in your Supabase URL and anon key
+npm run dev
+```
+
+Open http://localhost:3000.
+
+## Supabase setup
+
+1. In Supabase, open the SQL Editor and run `supabase/schema.sql`. It creates the `tasks`, `events`, `goals` and `notes` tables, turns on Row Level Security, and adds starter goals.
+2. Set these environment variables in Vercel (Project → Settings → Environment Variables) — never in the code:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+   Find them in Supabase: Project Settings → API. The `service_role` key is never shared or committed.
+
+## Deploy
+
+The code lives in GitHub at https://github.com/nicoleanca/ease and deploys automatically on Vercel as project `ease2026`, at https://ease2026.vercel.app. Push to `main` and Vercel deploys.
+
+On iPhone, open the live link in Safari → Share → Add to Home Screen, to use it like an app.
+
+## Tech stack
+
+- Frontend: Next.js (App Router, JavaScript), React, mobile-first
+- Hosting: Vercel, auto-deploying from GitHub
+- Database: Supabase (Postgres)
+- Auth: planned — Google sign-in, so only the owner can see tasks and goals. Until then, v1 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
+
+## Build journal
+
+### The idea
+
+I wanted a planner that was actually mine — not another generic to-do app. Something to keep track of what I do, what I need to do, and my goals, with room to grow later with agents.
+
+My approach from the start: plan first, analyse the plan, reach a conclusion, then take action.
+
+### Planning
+
+1. **Decided the shape of the first version** — very basic on purpose. Today, tasks, and goals. No clutter.
+2. **Designed the home page** — a week across the top like a calendar, with that day's events, then a deeper dive into today below it.
+3. **Chose the hosting** — GitHub for the code, Vercel to put it live, so I can open it on my phone and add it to my home screen like an app. I mostly use my work laptop and my phone, not my personal laptop.
+4. **Chose the database** — a small hosted database, so it remembers everything and stays in sync across phone and laptop. I decided against hosting it on my laptop: it would only work when that laptop was on, and I did not want a personal app on a work device.
+5. **Picked Supabase** (hosted Postgres, free tier) over Vercel's own Postgres, because it is easier for login and for growing later with agents.
+
+### Naming and branding
+
+- Brainstormed short, one-word names around planning, keeping on track, and a personal assistant.
+- Explored Romanian words — I liked **Pas** ("step") and **Azi** ("today"), and did not like **Orar**.
+- Played with my nickname Nicu, then decided against using it in the name.
+- Landed on the feeling I wanted: making big, daunting tasks easier to digest by splitting them up and organising them — inspirational, feel-good.
+- **Chose the name: Ease.**
+- **Chose the tagline: Ease — big days, bite-sized.**
+- Refined the description: it is not about "tasks you can actually do" — I can do anything. The purpose is to ease mental load, stay organised, be efficient and inspired, get time back, and feel empowered.
+- Other tagline ideas kept: "Untangle your day, one small step at a time" and "Calm the chaos, bloom at your own pace."
+
+### Setup — the steps I took
+
+#### GitHub
+
+- Created a public repo so I can show it in upcoming interviews: https://github.com/nicoleanca/ease
+- Name: `ease`
+- Visibility: Public
+- Added a README, a Node `.gitignore` (so `node_modules` and `.env` are never tracked), and an MIT license
+- Chose SHA-1 as the hash algorithm — Git's normal default
+- Default branch: `main`
+
+#### Vercel
+
+- Created a Vercel project from the repo: `ease2026`
+- Link: https://vercel.com/nicoles-projects-9ab3c94b/ease2026
+- No production deployment yet at setup time — expected, because there was no code in the repo yet. Vercel deploys automatically once code is pushed to GitHub.
+
+#### Supabase
+
+- Project named `ease`, region Central EU (Frankfurt), closest to Romania.
+- Project URL and anon key go into Vercel as environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`), never into the code.
+- The `service_role` key is never shared or committed.
+
+### How I worked with Muse
+
+- Used Muse as a planning partner first: ideas, layout, hosting and database decisions, naming, taglines and descriptions.
+- Muse built a first working preview of Ease so I could try the layout on my phone before setting up GitHub, Vercel and Supabase.
+- Muse checked each step as it happened — for example, confirming the GitHub repo was public with MIT on `main`, and the Vercel project existed with no deployment yet.
+- Muse wrote this build journal, so the decisions and steps are recorded for future interviews.
+
+### What is next
+
+1. Finish the Supabase project and connect it to Vercel.
+2. Build the first real version of Ease into the repo — week view on top, Today in depth below, tasks and goals.
+3. Update the README description to the revised wording.
+4. Open it on my phone, add it to my home screen, and start using it daily.
+5. Later: habits, Apple Calendar, reminders, and agents.
