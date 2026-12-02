@@ -139,6 +139,10 @@ Note: re-running `supabase/schema.sql` does **not** overwrite rows already in th
 
 The code lives in GitHub at https://github.com/nicoleanca/ease and deploys automatically on Vercel as project `ease2026`, at https://ease2026.vercel.app. Push to `main` and Vercel deploys.
 
+## Analytics and SEO
+
+Vercel Analytics is in the app (`@vercel/analytics`, `<Analytics />` in the layout) — enable it in the Vercel dashboard under project Settings, Analytics. Google Analytics (GA4) is not set up yet: it still needs a Measurement ID, created by making a GA4 property at analytics.google.com. SEO basics are in place for the public sign-in page only (openGraph and Twitter card metadata, plus a sitemap and robots file listing just the homepage), since the planner itself is private behind sign-in.
+
 ## Tech stack
 
 - **Frontend:** Next.js 14 (App Router, JavaScript), React 18
