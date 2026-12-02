@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import { supabase, isSupabaseConfigured, signInWithGoogle, signOut } from "../lib/supabase";
 import { cn } from "../lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -10,10 +10,13 @@ import { cn } from "../lib/utils";
 /* calendar, which is always first — it is the focal point). To       */
 /* reorder, hide or customise a section later, edit that one array.   */
 /* Order down the page: calendar + tiles together, then Today, then
-   Tasks (60%) and Notes (40%) side by side, then Goals, then Add. Chores is
+   Tasks (60%) and Notes (40%) side by side, then Goals, then
+   "Feeling extra productive?" (an optional, collapsed-by-default
+   section for a good day), then Add, then Journal — an open book
+   at the very bottom, one entry per day. Chores is
    NOT a module — it is a life-area tab (see AREAS), just like Work,
    Sport or Cora. Tapping it filters the whole page. */
-const MODULES = ["calendar", "today", "tasks", "notes", "goals", "add"];
+const MODULES = ["calendar", "today", "tasks", "notes", "goals", "productive", "add", "journal"];
 
 const FREQUENCIES = [
   { id: "daily", label: "Daily" },
@@ -170,6 +173,19 @@ function layoutTimedItems(items, startHour = TIMELINE_START_HOUR) {
     height: Math.max(28, ((it.endMin - it.startMin) / 60) * HOUR_PX - 2),
   }));
 }
+
+/* Journal stickers — a small, calm set for a productive day.
+   Picked by Nicole, never stuck on automatically: the app may
+   suggest one when the day went well, but she chooses / removes
+   it herself. Stored per day in journal_entries.stickers. */
+const JOURNAL_STICKERS = [
+  { id: "star", emoji: "⭐", label: "Star" },
+  { id: "flower", emoji: "🌸", label: "Flower" },
+  { id: "sun", emoji: "☀️", label: "Sun" },
+  { id: "heart", emoji: "💛", label: "Heart" },
+  { id: "leaf", emoji: "🍃", label: "Leaf" },
+  { id: "medal", emoji: "🏅", label: "Well done" },
+];
 
 const REWARDS = [
   "walk Cora",
@@ -441,7 +457,25 @@ export default function Home() {
   // written there is saved for that day. The Today tile has no
   // second copy of it. Notes have no area and no title.
   const [notes, setNotes] = useState({});
+  // Journal: one entry per day (day -> { id, content, stickers }).
+  // A separate, longer-form record from the per-day Notes next to
+  // Tasks — Notes stays as it is, Journal is the book at the bottom.
+  const [journal, setJournal] = useState({});
+  const [journalLoaded, setJournalLoaded] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // Auth (Supabase Auth, Google sign-in — Nicole's Gmail, no new
+  // password). When Supabase is configured, only a signed-in user
+  // sees the planner: unauthenticated visitors get the calm
+  // sign-in screen instead of her data (see the return below).
+  // authReady is true once the session has been checked, so the
+  // page never flashes her data before knowing who is signed in.
+  // When Supabase is NOT configured (local preview), there is no
+  // sign-in — the app works on this device only, as before.
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [authError, setAuthError] = useState("");
+  const [claimNotice, setClaimNotice] = useState("");
+  const displayName = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || "";
   // Shown at the top when a Supabase write fails, so a save never
   // fails silently — the item stays on this device and Nicole can
   // see it didn't reach the database.
@@ -451,6 +485,11 @@ export default function Home() {
   // the selected day changes, so switching days never loses text.
   const noteTimerRef = useRef(null);
   const pendingNoteRef = useRef(null);
+  // Debounced journal save, same pattern as Notes: typing updates
+  // the map at once, the database write follows 600ms later, and
+  // switching days flushes any write still waiting.
+  const journalTimerRef = useRef(null);
+  const pendingJournalRef = useRef(null);
   const [reward, setReward] = useState(null);
   // Fuller edit panel for one task row: time, area, duration,
   // follow-on, due date.
@@ -475,6 +514,9 @@ export default function Home() {
   // of the page (after Goals) as a collapsible dropdown, closed by
   // default — tap its header to expand it.
   const [addCollapsed, setAddCollapsed] = useState(true);
+  // "Feeling extra productive?" is an optional section for a good
+  // day, not a daily nag — it starts collapsed, like Add.
+  const [productiveCollapsed, setProductiveCollapsed] = useState(true);
   const [addType, setAddType] = useState(null); // event | birthday | goal | holiday
   const [addStep, setAddStep] = useState(0);
   const [addEventDate, setAddEventDate] = useState(todayISO);
@@ -525,6 +567,34 @@ export default function Home() {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
 
+  // Keep the signed-in user in state, live: getSession once, then
+  // listen for sign-in / sign-out (including the redirect back from
+  // Google, which Supabase reads from the URL for us).
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let alive = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (alive) { setUser(data?.session?.user ?? null); setAuthReady(true); }
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setAuthReady(true);
+    });
+    return () => { alive = false; subscription.unsubscribe(); };
+  }, []);
+
+  async function handleSignIn() {
+    setAuthError("");
+    const { error } = await signInWithGoogle();
+    if (error) setAuthError(`${error.message || "Google sign-in didn't work."} — check Google is enabled in Supabase Dashboard → Authentication → Providers → Google, and that the site URL is added as a redirect URL (see README).`);
+  }
+  async function handleSignOut() {
+    await signOut();
+    // onAuthStateChange clears the user; clear the data at once so
+    // nothing of hers flashes on screen after signing out.
+    setTasks([]); setEvents([]); setGoals([]); setNotes({});
+  }
+
   // Default the add-goal area to the selected tile (blank on "All").
   useEffect(() => {
     setGoalArea(activeArea === "All" ? "" : activeArea);
@@ -533,14 +603,62 @@ export default function Home() {
 
 
   /* ---------- load ---------- */
+  // Loads only after the session is known, and only for a signed-in
+  // user when Supabase is configured. Reads filter to her rows
+  // (user_id = her id, or unclaimed rows with no user_id yet — see
+  // claimUnclaimed below); if the live DB hasn't run the auth SQL
+  // yet and has no user_id column at all, the filtered read fails
+  // naming that column and we fall back to the plain read, so the
+  // app keeps working and the banner says to run schema.sql.
+  async function claimUnclaimed(uid) {
+    // Nicole's existing rows were created before auth, so they have
+    // no user_id. On first sign-in, claim them for her: set
+    // user_id = her id on every row that has none. This runs once
+    // per sign-in, before the data loads, so afterwards every row
+    // is hers and the tight RLS policies (which only let her update
+    // her own rows) let her edit everything. If the column doesn't
+    // exist yet (auth SQL not run), this fails naming user_id and
+    // we leave the rows alone — the app still works under the old
+    // permissive policies, with a banner saying to run schema.sql.
+    let claimed = 0;
+    let missingColumn = false;
+    for (const table of ["tasks", "events", "goals", "notes"]) {
+      const { data, error } = await supabase.from(table).update({ user_id: uid }).is("user_id", null).select("id");
+      if (error) {
+        if (/user_id/.test(error.message || "")) missingColumn = true;
+        continue;
+      }
+      claimed += (data || []).length;
+    }
+    if (missingColumn) {
+      setDbError("Signed in, but your data isn't claimed yet — run supabase/schema.sql in Supabase (it adds the user_id column), then refresh.");
+    } else if (claimed > 0) {
+      setClaimNotice(`Your existing entries are now yours — ${claimed} row${claimed === 1 ? "" : "s"} claimed to your account.`);
+    }
+  }
   useEffect(() => {
+    if (!authReady) return;
+    if (isSupabaseConfigured && !user) { setLoaded(true); return; }
     async function load() {
       if (isSupabaseConfigured) {
+        if (user) await claimUnclaimed(user.id);
+        async function selectTable(table, orderCol) {
+          let q = supabase.from(table).select("*");
+          if (user) q = q.or(`user_id.eq.${user.id},user_id.is.null`);
+          if (orderCol) q = q.order(orderCol);
+          let res = await q;
+          if (res.error && user && /user_id/.test(res.error.message || "")) {
+            // Live DB without the user_id column yet — plain read.
+            setDbError("Signed in, but the database doesn't have the user_id column yet — run supabase/schema.sql in Supabase, then refresh.");
+            res = await supabase.from(table).select("*").order(orderCol || "created_at");
+          }
+          return res;
+        }
         const [t, e, g, n] = await Promise.all([
-          supabase.from("tasks").select("*").order("created_at"),
-          supabase.from("events").select("*").order("start_time"),
-          supabase.from("goals").select("*").order("created_at"),
-          supabase.from("notes").select("*"),
+          selectTable("tasks", "created_at"),
+          selectTable("events", "start_time"),
+          selectTable("goals", "created_at"),
+          selectTable("notes", null),
         ]);
         if (t.data) setTasks(t.data.map(normaliseTask));
         if (e.data) setEvents(e.data.map(normaliseEvent));
@@ -562,7 +680,7 @@ export default function Home() {
             map[todayISO] = [map[todayISO] || "", merged].filter(Boolean).join("\n\n");
             const ids = n.data.filter((row) => !row.day && row.title).map((row) => row.id);
             await supabase.from("notes").delete().in("id", ids);
-            const { error: upErr } = await supabase.from("notes").upsert({ day: todayISO, content: map[todayISO] }, { onConflict: "day" });
+            const { error: upErr } = await supabase.from("notes").upsert({ day: todayISO, content: map[todayISO], ...(user ? { user_id: user.id } : {}) }, { onConflict: "day" });
             if (upErr) await persistNote(todayISO, map[todayISO]);
           }
           setNotes(map);
@@ -585,16 +703,51 @@ export default function Home() {
       setLoaded(true);
     }
     load();
-  }, []);
+  }, [authReady, user]);
 
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-tasks", tasks); }, [tasks, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-events", events); }, [events, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-goals", goals); }, [goals, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-notes", notes); }, [notes, loaded]);
+  // Journal entries load separately from the main data load above
+  // (which also handles sign-in / claiming rows) — this effect only
+  // reads journal_entries, keyed by day, and never touches auth.
+  useEffect(() => {
+    if (!authReady) return;
+    if (isSupabaseConfigured && !user) { setJournal({}); setJournalLoaded(true); return; }
+    async function loadJournal() {
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase.from("journal_entries").select("*");
+        if (!error && data) {
+          // Rows with no user_id are pre-auth rows; only keep hers
+          // (or unclaimed ones) — the same rule as the other tables.
+          const map = {};
+          data.forEach((row) => {
+            if (!row.day) return;
+            if (user && row.user_id && row.user_id !== user.id) return;
+            map[row.day] = {
+              id: row.id,
+              content: row.content || "",
+              stickers: Array.isArray(row.stickers) ? row.stickers : [],
+            };
+          });
+          setJournal(map);
+        }
+        // If the table doesn't exist yet (schema.sql not run), the
+        // select fails — leave the journal empty on this device and
+        // let the save below say so, instead of banner-spamming here.
+      } else {
+        setJournal(loadLocal("ease-journal", {}));
+      }
+      setJournalLoaded(true);
+    }
+    loadJournal();
+  }, [authReady, user]);
+  useEffect(() => { if (journalLoaded && !isSupabaseConfigured) saveLocal("ease-journal", journal); }, [journal, journalLoaded]);
   // Switching days flushes any note save still waiting for its
   // debounce, so the old day's text is written before the new
   // day's note shows.
-  useEffect(() => () => { flushNoteSave(); }, [selectedDay]);
+  useEffect(() => () => { flushNoteSave(); flushJournalSave(); }, [selectedDay]);
 
   /* ---------- derived data ---------- */
   const weekDays = useMemo(() => {
@@ -844,7 +997,11 @@ export default function Home() {
     return m ? m[1] : null;
   }
   async function insertRow(table, row) {
-    let stripped = { ...row };
+    // Every new row belongs to the signed-in user. If the live DB
+    // hasn't run the auth SQL yet, user_id is the missing column
+    // the retry below drops — the row still saves under the old
+    // permissive policies, with a banner naming the column.
+    let stripped = user ? { ...row, user_id: user.id } : { ...row };
     const dropped = [];
     for (let attempt = 0; attempt < 6; attempt++) {
       const { data, error } = await supabase.from(table).insert(stripped).select().single();
@@ -1360,7 +1517,15 @@ export default function Home() {
   }
   async function persistNote(day, content) {
     if (!isSupabaseConfigured) return;
-    const { error } = await supabase.from("notes").upsert({ day, content }, { onConflict: "day" });
+    const noteRow = user ? { day, content, user_id: user.id } : { day, content };
+    let { error } = await supabase.from("notes").upsert(noteRow, { onConflict: "day" });
+    // Live DB without the user_id column yet: retry without it, and
+    // remember to leave it out of the select-then-insert fallback too.
+    let noUserId = false;
+    if (error && user && /user_id/.test(error.message || "")) {
+      noUserId = true;
+      ({ error } = await supabase.from("notes").upsert({ day, content }, { onConflict: "day" }));
+    }
     if (!error) return;
     // Live databases created with the v1 schema have no unique(day)
     // constraint, so upsert … onConflict fails ("no unique or
@@ -1372,7 +1537,7 @@ export default function Home() {
       const r = await supabase.from("notes").update({ content }).eq("id", found.data.id);
       if (r.error) setDbError(`Couldn't save the note to Supabase (${r.error.message || "save failed"}) — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
     } else {
-      const r = await supabase.from("notes").insert({ day, content });
+      const r = await supabase.from("notes").insert(noUserId ? { day, content } : noteRow);
       if (r.error) setDbError(`Couldn't save the note to Supabase (${r.error.message || "save failed"}) — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
     }
   }
@@ -1389,6 +1554,60 @@ export default function Home() {
     }, 600);
   }
 
+  /* ---------- Journal: one entry per day, saved as you type -- */
+  // Same pattern as Notes: typing updates the map at once, the
+  // database write follows 600ms later, and switching days flushes
+  // any write still waiting — a journal entry is never silently
+  // lost. If the entry already has an id it is updated, otherwise
+  // it is inserted (insertRow retries without a missing column and
+  // shows the banner if the save can't reach Supabase at all).
+  function flushJournalSave() {
+    if (journalTimerRef.current) { clearTimeout(journalTimerRef.current); journalTimerRef.current = null; }
+    const pending = pendingJournalRef.current;
+    pendingJournalRef.current = null;
+    if (pending) persistJournal(pending.day, pending.content, pending.stickers);
+  }
+  async function persistJournal(day, content, stickers) {
+    if (!isSupabaseConfigured) return;
+    const entry = journal[day];
+    if (entry && entry.id) {
+      // Stamp the owner too, so a row created before sign-in (no
+      // user_id yet) is claimed for her on first save, like the
+      // other tables — updateRow drops user_id if the column is
+      // missing, so this still works on an old database.
+      const res = await updateRow("journal_entries", { content, stickers, ...(user ? { user_id: user.id } : {}) }, entry.id);
+      if (!res.ok) setDbError("Couldn't save the journal entry to Supabase — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.");
+      return;
+    }
+    const data = await insertRow("journal_entries", { day, content, stickers });
+    if (data && data.id) {
+      setJournal((prev) => ({ ...prev, [day]: { ...(prev[day] || { content, stickers: [] }), id: data.id } }));
+    }
+  }
+  function saveJournal(content, stickers) {
+    setJournal((prev) => ({ ...prev, [selectedDay]: { ...(prev[selectedDay] || {}), content, stickers } }));
+    if (!isSupabaseConfigured) return;
+    pendingJournalRef.current = { day: selectedDay, content, stickers };
+    if (journalTimerRef.current) clearTimeout(journalTimerRef.current);
+    journalTimerRef.current = setTimeout(() => {
+      journalTimerRef.current = null;
+      const pending = pendingJournalRef.current;
+      pendingJournalRef.current = null;
+      if (pending) persistJournal(pending.day, pending.content, pending.stickers);
+    }, 600);
+  }
+  // Stickers are Nicole's choice, never automatic: tapping one
+  // adds it to the day, tapping it again takes it off. Each sticker
+  // can only be on a day once.
+  function toggleJournalSticker(stickerId) {
+    const entry = journal[selectedDay] || { content: "", stickers: [] };
+    const has = (entry.stickers || []).includes(stickerId);
+    const stickers = has
+      ? entry.stickers.filter((x) => x !== stickerId)
+      : [...(entry.stickers || []), stickerId];
+    saveJournal(entry.content || "", stickers);
+  }
+
   // Notes — titled only "Notes". One big free area to write
   // random thoughts in, saved as you type. Same size and place as
   // before (40% next to Tasks), just no titled cards, no add/edit/
@@ -1397,6 +1616,266 @@ export default function Home() {
   // what you're adding, then one question per step, then save.
   // Tasks and Notes are NOT here: Tasks has its own "+" row and
   // Notes is its own free area.
+  /* ---------- Feeling extra productive? ---------- */
+  // A calm, optional section for a good day, when Nicole feels like
+  // putting her life together — not a daily nag, so it starts
+  // collapsed. Its suggestions are computed from her actual data,
+  // using ALL goals / tasks / events (not the tile filter — this is
+  // about her whole life), and only the ones that apply show up:
+  //  1. life areas with no long-term goal yet,
+  //  2. long-term goals to review — lowest progress first. There is
+  //     no "last updated" timestamp on goals, so progress + age is
+  //     the honest proxy for "hasn't moved in a while" (never an
+  //     invented date), and the review hint is two months after the
+  //     goal was created,
+  //  3. areas with nothing in them lately — no task or event in the
+  //     last 30 days, and nothing coming up in the next 7 — gently
+  //     flagged, no guilt. Work is left out (it happens every
+  //     weekday anyway), Birthdays too (they only come once a year),
+  //     and Holiday (trips are occasional, not weekly).
+  // If nothing applies, one calm line says so.
+  function renderProductive() {
+    const longTermAreas = new Set(goals.filter((g) => g.term === "long-term" && g.area).map((g) => g.area));
+    const areasWithoutLongTerm = AREAS.filter((a) => !longTermAreas.has(a.id));
+    const reviewGoals = goals
+      .filter((g) => g.term === "long-term")
+      .sort((a, b) => (a.progress ?? 0) - (b.progress ?? 0)
+        || String(a.created_at || "").localeCompare(String(b.created_at || ""))
+        || a.title.localeCompare(b.title))
+      .slice(0, 3);
+    const neglectedAreas = AREAS
+      .filter((a) => !["Work", "Birthdays", "Holiday"].includes(a.id))
+      .filter((a) => {
+        for (let i = -7; i <= 30; i++) {
+          const iso = toISODate(addDays(new Date(), -i));
+          // Undated tasks don't count: taskOccursOn says they fall
+          // on every day, so they would make every area "active".
+          if (tasks.some((t) => t.area === a.id && t.due_date && taskOccursOn(t, iso))) return false;
+          if (events.some((e) => e.area === a.id && eventOccursOn(e, iso))) return false;
+        }
+        return true;
+      });
+    const reviewHint = (g) => {
+      if (!g.created_at) return "Review in a couple of months";
+      const created = new Date(g.created_at);
+      if (Number.isNaN(created.getTime())) return "Review in a couple of months";
+      const due = new Date(created.getFullYear(), created.getMonth() + 2, created.getDate());
+      const label = due.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+      return due < new Date() ? `Due a review (since ${label})` : `Review by ${label}`;
+    };
+    const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // One-tap actions: each suggestion jumps to the right place,
+    // with the Add flow already set up for that area and term.
+    const addLongTermGoalFor = (areaId) => {
+      setAddCollapsed(false);
+      startAdd("goal");
+      setGoalArea(areaId);
+      setGoalTerm("long-term");
+      scrollTo("add-heading");
+    };
+    const reviewGoal = (g) => {
+      // The goal has to be visible: clear the tile filter first.
+      setActiveArea("All");
+      setEditingGoalId(g.id);
+      scrollTo("goals-heading");
+    };
+    const addSomethingFor = (areaId) => {
+      setAddCollapsed(false);
+      startAdd("event");
+      setEventArea(areaId);
+      scrollTo("add-heading");
+    };
+    const nothingApplies = areasWithoutLongTerm.length === 0 && reviewGoals.length === 0 && neglectedAreas.length === 0;
+    const suggestionRow = (key, dotColor, title, hint, buttonLabel, buttonAria, onClick) => (
+      <li key={key} className="flex min-h-[44px] flex-wrap items-center gap-2 border-b border-cream-300 py-2 last:border-0">
+        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-ink">
+          <span className="font-medium">{title}</span>
+          {hint && <span className="block text-sm text-mutedink">{hint}</span>}
+        </span>
+        <button type="button" onClick={onClick} aria-label={buttonAria} className="min-h-[44px] shrink-0 rounded-full border border-cream-300 bg-white px-4 text-sm font-medium text-ink hover:bg-cream-200">{buttonLabel}</button>
+      </li>
+    );
+    return (
+      <section key="productive" aria-labelledby="productive-heading" className="mt-7">
+        <h2 id="productive-heading" className="text-lg font-semibold text-ink">
+          <button
+            type="button"
+            onClick={() => setProductiveCollapsed((c) => !c)}
+            aria-expanded={!productiveCollapsed}
+            aria-controls="productive-panel"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-xl text-left"
+          >
+            <span>Feeling extra productive?</span>
+            <span aria-hidden="true" className="text-mutedink">{productiveCollapsed ? "＋" : "－"}</span>
+          </button>
+        </h2>
+        {!productiveCollapsed && (
+        <div id="productive-panel" className="mt-3 rounded-card border border-cream-300 bg-white p-4 shadow-sm sm:p-5">
+          <p className="text-sm text-mutedink">For a good day, when you feel like putting your life together. Only the bits that need a look show up here.</p>
+          {nothingApplies ? (
+            <p className="mt-3 text-sm text-ink">Everything&apos;s covered — enjoy the good day.</p>
+          ) : (
+            <>
+              {areasWithoutLongTerm.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="text-base font-semibold text-ink">Add a long-term goal</h3>
+                  <ul className="mt-1 list-none p-0">
+                    {areasWithoutLongTerm.map((a) => suggestionRow(
+                      `goal-${a.id}`, areaColor(a.id), a.id, "No long-term goal yet",
+                      "Add one", `Add a long-term goal for ${a.id}`, () => addLongTermGoalFor(a.id)
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {reviewGoals.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="text-base font-semibold text-ink">Review a goal</h3>
+                  <ul className="mt-1 list-none p-0">
+                    {reviewGoals.map((g) => suggestionRow(
+                      `review-${g.id}`, areaColor(g.area), g.title, `${g.progress ?? 0}% · ${reviewHint(g)}${g.next_step ? ` · Next step: ${g.next_step}` : ""}`,
+                      "Review", `Review ${g.title}`, () => reviewGoal(g)
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {neglectedAreas.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="text-base font-semibold text-ink">An area you haven&apos;t touched lately</h3>
+                  <ul className="mt-1 list-none p-0">
+                    {neglectedAreas.map((a) => suggestionRow(
+                      `neglected-${a.id}`, areaColor(a.id), a.id, "Nothing here in the last month — one small thing counts",
+                      "Add something", `Add something small in ${a.id}`, () => addSomethingFor(a.id)
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        )}
+      </section>
+    );
+  }
+
+  /* ---------- Journal: an open book at the bottom ------------- */
+  // The last section on the page, after Add. It looks like an open
+  // book: two pages side by side on desktop (left — what she did
+  // that day; right — her notes / thoughts), stacked on a phone,
+  // warm paper, ruled lines, a spine down the middle. It follows
+  // the selected day, like Notes — ‹ › turn the page to another
+  // day. The left page is a gentle, read-only record of the day:
+  // the tasks she ticked off and the events that happened, pulled
+  // from her actual data (all areas, not the tile filter — this is
+  // the record of the whole day). The right page is hers to write
+  // in, saved per day as she types. Stickers are for a productive
+  // day: a small row to pick from, shown on the page, saved with
+  // the entry, removable by tapping again. If most of the day's
+  // tasks are done, the book suggests a sticker — it never sticks
+  // one on by itself.
+  function renderJournal() {
+    const entry = journal[selectedDay] || { content: "", stickers: [] };
+    const stickers = entry.stickers || [];
+    // What she did that day — all areas, not the tile filter.
+    const journalTasks = tasks.filter((t) => taskOccursOn(t, selectedDay));
+    const doneTasks = journalTasks.filter((t) => isTaskDoneOn(t, selectedDay));
+    const journalEvents = events.filter((e) => eventOccursOn(e, selectedDay) && !e.is_birthday);
+    const journalBirthdays = events.filter((e) => isBirthdayOn(e, selectedDay));
+    const totalTasks = journalTasks.length;
+    const productiveDay = totalTasks >= 3 && doneTasks.length / totalTasks >= 0.8;
+    const turnDay = (n) => setSelectedDay(toISODate(addDays(selectedDate, n)));
+    return (
+      <section key="journal" aria-labelledby="journal-heading" className="mt-7">
+        <h2 id="journal-heading" className="text-lg font-semibold text-ink">Journal</h2>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => turnDay(-1)} aria-label="Previous day in the journal" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 bg-white text-xl text-ink hover:bg-cream-200">‹</button>
+          <p className="text-sm font-medium text-mutedink">{selectedLabel}</p>
+          <button type="button" onClick={() => turnDay(1)} aria-label="Next day in the journal" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-cream-300 bg-white text-xl text-ink hover:bg-cream-200">›</button>
+        </div>
+        <div className="journal-book mt-3">
+          {/* Left page — what she did that day (read-only). */}
+          <div className="journal-page journal-page-left">
+            <h3 className="text-base font-semibold text-ink">What I did</h3>
+            {doneTasks.length === 0 && journalEvents.length === 0 && journalBirthdays.length === 0 ? (
+              <p className="mt-3 text-sm text-mutedink">Nothing ticked off yet — the day isn&apos;t over.</p>
+            ) : (
+              <ul className="mt-3 list-none space-y-1 p-0">
+                {doneTasks.map((t) => (
+                  <li key={`done-${t.id}`} className="flex items-start gap-2 text-sm text-ink">
+                    <span className="shrink-0" style={{ color: t.area ? areaColor(t.area) : "#6f675c" }} aria-hidden="true">✓</span>
+                    <span>{t.title}{t.start_time ? <span className="text-mutedink"> · {t.start_time.slice(0, 5)}</span> : null}</span>
+                  </li>
+                ))}
+                {journalEvents.map((e) => (
+                  <li key={`ev-${e.id}`} className="flex items-start gap-2 text-sm text-ink">
+                    <span className="shrink-0" style={{ color: areaColor(e.area) }} aria-hidden="true">●</span>
+                    <span>{e.title}{e.start_time ? <span className="text-mutedink"> · {e.start_time.slice(0, 5)}</span> : null}</span>
+                  </li>
+                ))}
+                {journalBirthdays.map((e) => (
+                  <li key={`bd-${e.id}`} className="flex items-start gap-2 text-sm text-ink">
+                    <span className="shrink-0" aria-hidden="true">🎂</span>
+                    <span>{e.title}&apos;s birthday</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {productiveDay && stickers.length === 0 && (
+              <p className="mt-4 rounded-2xl bg-cream-100 p-3 text-sm text-ink">
+                Looks like a productive day — fancy a sticker?
+                <button type="button" onClick={() => toggleJournalSticker("star")} className="ml-2 min-h-[44px] rounded-full border border-cream-300 bg-white px-3 font-medium text-ink hover:bg-cream-200">Add a ⭐</button>
+              </p>
+            )}
+          </div>
+          {/* Right page — her notes / thoughts for the day. */}
+          <div className="journal-page journal-page-right">
+            <h3 className="text-base font-semibold text-ink">Thoughts</h3>
+            <label htmlFor="journal-entry" className="sr-only">Journal for {selectedLabel}</label>
+            <textarea
+              id="journal-entry"
+              value={entry.content || ""}
+              onChange={(e) => saveJournal(e.target.value, stickers)}
+              placeholder="What stood out today? How did it feel? …"
+              className="journal-lines mt-3 min-h-[240px] w-full rounded-xl border border-transparent bg-transparent px-3 py-2"
+            />
+            <p className="mt-1 text-sm text-mutedink">Saved as you type, for this day.</p>
+            <div className="mt-3">
+              <p className="text-sm font-medium text-ink">Stickers for a productive day</p>
+              <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Add a sticker to this day">
+                {JOURNAL_STICKERS.map((st) => {
+                  const on = stickers.includes(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => toggleJournalSticker(st.id)}
+                      aria-pressed={on}
+                      aria-label={on ? `Remove the ${st.label} sticker` : `Add the ${st.label} sticker`}
+                      title={st.label}
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border text-2xl"
+                      style={{
+                        borderColor: on ? "#5f7f52" : "#e5ddd1",
+                        backgroundColor: on ? "#e2eadd" : "#ffffff",
+                      }}
+                    >{st.emoji}</button>
+                  );
+                })}
+              </div>
+              {stickers.length > 0 && (
+                <p className="mt-3 text-3xl leading-relaxed" aria-label={`Stickers on this day: ${stickers.map((id) => (JOURNAL_STICKERS.find((x) => x.id === id) || {}).label || id).join(", ")}`}>
+                  {stickers.map((id) => {
+                    const st = JOURNAL_STICKERS.find((x) => x.id === id);
+                    return st ? <span key={id} className="journal-sticker" title={st.label}>{st.emoji}</span> : null;
+                  })}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   function renderAdd() {
     const steps = addType ? ADD_STEPS[addType] : [];
     const step = addType ? steps[addStep] : null;
@@ -2240,6 +2719,8 @@ export default function Home() {
     }
 
     if (id === "add") return renderAdd();
+    if (id === "journal") return renderJournal();
+    if (id === "productive") return renderProductive();
     if (id === "goals") {
       const longGoals = filteredGoals.filter((g) => g.term === "long-term");
       const shortGoals = filteredGoals.filter((g) => g.term === "short-term");
@@ -2387,6 +2868,42 @@ export default function Home() {
     return null;
   }
 
+  // Not signed in yet (and Supabase is configured): a calm
+  // sign-in screen, not her data. Nothing below this point loads
+  // or renders until there is a session.
+  if (isSupabaseConfigured && !authReady) {
+    return (
+      <main className="mx-auto max-w-[1020px] px-4 pb-16 pt-5">
+        <svg width="200" height="80" viewBox="0 0 200 80" role="img" aria-label="ease logo" className="block">
+          <text x="8" y="58" className="logo-draw">ease</text>
+        </svg>
+        <p className="text-mutedink">Big days, bite-sized</p>
+        <p className="mt-6 text-ink">Opening ease…</p>
+      </main>
+    );
+  }
+  if (isSupabaseConfigured && !user) {
+    return (
+      <main className="mx-auto max-w-[1020px] px-4 pb-16 pt-5">
+        <svg width="200" height="80" viewBox="0 0 200 80" role="img" aria-label="ease logo" className="block">
+          <text x="8" y="58" className="logo-draw">ease</text>
+        </svg>
+        <p className="text-mutedink">Big days, bite-sized</p>
+        <div className="mt-8 max-w-[420px] rounded-card border border-cream-300 bg-white p-5 shadow-sm sm:p-6">
+          <h1 className="text-lg font-semibold text-ink">Sign in to ease</h1>
+          <p className="mt-2 text-sm text-mutedink">Your planner is private — sign in with Google to open it. No new password, just your Gmail.</p>
+          <button type="button" onClick={handleSignIn} className="mt-4 flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-sage-600 px-5 font-medium text-white hover:bg-sage-700">
+            Sign in with Google
+          </button>
+          {authError && (
+            <p className="mt-3 text-sm font-medium text-[#a04a3e]" role="alert">{authError}</p>
+          )}
+          <p className="mt-4 text-xs text-mutedink">Only you can see your tasks, events, goals and notes.</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-[1020px] px-4 pb-16 pt-5">
       <header>
@@ -2394,6 +2911,18 @@ export default function Home() {
           <text x="8" y="58" className="logo-draw">ease</text>
         </svg>
         <p className="text-mutedink">Big days, bite-sized</p>
+        {isSupabaseConfigured && user && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-mutedink">
+            <span>Signed in as <strong className="text-ink">{displayName}</strong></span>
+            <button type="button" onClick={handleSignOut} className="min-h-[44px] rounded-full border border-cream-300 bg-white px-4 font-medium text-ink hover:bg-cream-200">Sign out</button>
+          </p>
+        )}
+        {claimNotice && (
+          <p className="mt-4 rounded-2xl border border-sage-200 bg-sage-50 p-3 text-sm text-ink" role="status">
+            {claimNotice}
+            <button type="button" onClick={() => setClaimNotice("")} className="ml-2 min-h-[44px] rounded-full px-3 font-medium underline">Dismiss</button>
+          </p>
+        )}
         {dbError && (
           <p className="mt-4 rounded-2xl border border-[#e0b3ab] bg-[#fbe9e5] p-3 text-sm text-ink" role="alert">
             {dbError}
@@ -2458,7 +2987,8 @@ export default function Home() {
           width: one shared page width, so the left and right edges
           line up all the way down. Today comes first, compact, then
           Tasks (60%) and Notes (40%) side by side; on a phone they
-          stack, Tasks first. Goals and Add follow, full width. */}
+          stack, Tasks first. Goals, "Feeling extra productive?" and
+          Add follow, full width. */}
       {renderModule("today")}
 
       <div className="mt-7 flex flex-col gap-6 lg:flex-row lg:items-start">

@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.16 — task-edit fix, every column migrated)
+-- Ease — Supabase schema (v2.23 — Journal, an open book at the bottom)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -34,6 +34,9 @@ create table if not exists public.tasks (
   -- The goal this task belongs to, if any — it shows in that goal's
   -- next-step dropdown (past / current / future).
   goal_id uuid references public.goals (id) on delete set null,
+  -- Who owns this row (Supabase Auth user id). Null = created before
+  -- sign-in; the app claims those rows for Nicole on first sign-in.
+  user_id uuid references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
@@ -51,6 +54,7 @@ create table if not exists public.events (
   -- Birthdays are events with area 'Birthdays' (is_birthday marks the
   -- same thing). Only the day and month recur, every year.
   is_birthday boolean not null default false,
+  user_id uuid references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
@@ -64,6 +68,7 @@ create table if not exists public.goals (
   term text not null default 'long-term' check (term in ('long-term', 'short-term')),
   -- Manual order in the Goals list (10, 20, 30 …), within each term.
   sort_order int,
+  user_id uuid references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
@@ -84,6 +89,13 @@ alter table public.goals add column if not exists area text not null default 'Pe
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
 alter table public.goals add column if not exists sort_order int;
 alter table public.tasks add column if not exists goal_id uuid references public.goals (id) on delete set null;
+-- v2.21 migration: owner of each row (Supabase Auth user id). The
+-- app stamps user_id on every insert and claims rows that have
+-- none on first sign-in, so Nicole's existing data is not lost.
+alter table public.tasks add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.events add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.goals add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.notes add column if not exists user_id uuid references auth.users (id) on delete cascade;
 
 -- v2.16 migration: ADD COLUMN IF NOT EXISTS for EVERY column the
 -- app writes, so one full run of this file fixes a live DB built
@@ -125,6 +137,7 @@ create table if not exists public.notes (
   title text,
   content text not null default '',
   day date,
+  user_id uuid references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 -- The upsert in the app (`onConflict: "day"`) needs a unique
@@ -134,6 +147,25 @@ create table if not exists public.notes (
 -- with "no unique or exclusion constraint matching the ON CONFLICT
 -- specification" and the note never reached the database.
 create unique index if not exists notes_day_unique on public.notes (day);
+
+-- Journal: one entry per day (day -> content + stickers), the open
+-- book at the bottom of the page. Separate from `notes` (the short
+-- per-day note next to Tasks) — the Journal is the longer-form
+-- record of what she did that day and her thoughts about it.
+-- stickers is a small set of emoji ids (star, flower, sun, heart,
+-- leaf, medal) for a productive day, picked by Nicole herself.
+create table if not exists public.journal_entries (
+  id uuid primary key default gen_random_uuid(),
+  day date not null,
+  content text not null default '',
+  stickers text[] not null default '{}',
+  user_id uuid references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists journal_entries_day_unique on public.journal_entries (day);
+-- Migration for live databases created before v2.23.
+alter table public.journal_entries add column if not exists stickers text[] not null default '{}';
+alter table public.journal_entries add column if not exists user_id uuid references auth.users (id) on delete cascade;
 -- Notes section (v2.11, v2.13): free notes have a title and are
 -- not tied to a day, so day is no longer required. Notes have no
 -- area — they are just random thoughts, untied to any tile. If an
@@ -142,30 +174,56 @@ alter table public.notes add column if not exists title text;
 alter table public.notes drop column if exists area;
 alter table public.notes alter column day drop not null;
 
--- Row Level Security on, with permissive anon policies for v1.
--- NOTE: this means anyone with the anon key can read/write these tables.
--- That is acceptable for a first personal version, but the next step is
--- Google sign-in and tighter RLS (only the signed-in owner can access rows).
+-- Row Level Security on, owner-only (v2.21 — Google sign-in).
+-- The old v1 policies let anyone with the anon key read/write
+-- these tables; they are dropped here. Only the signed-in owner
+-- (auth.uid()) can read or write her own rows. Rows with no
+-- user_id yet (created before sign-in) are still readable and
+-- updatable, so the app can claim them for her on first sign-in —
+-- but only an update that sets user_id to her own id passes, so
+-- nobody can claim (or steal) anyone else's rows. Inserts must
+-- stamp user_id = auth.uid(). Unauthenticated (anon) users get
+-- nothing: the app shows them the sign-in screen instead.
 alter table public.tasks enable row level security;
 alter table public.events enable row level security;
 alter table public.goals enable row level security;
 alter table public.notes enable row level security;
+alter table public.journal_entries enable row level security;
 
 drop policy if exists "anon all tasks" on public.tasks;
-create policy "anon all tasks" on public.tasks
-  for all to anon using (true) with check (true);
+drop policy if exists "own tasks" on public.tasks;
+create policy "own tasks" on public.tasks
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
 
 drop policy if exists "anon all events" on public.events;
-create policy "anon all events" on public.events
-  for all to anon using (true) with check (true);
+drop policy if exists "own events" on public.events;
+create policy "own events" on public.events
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
 
 drop policy if exists "anon all goals" on public.goals;
-create policy "anon all goals" on public.goals
-  for all to anon using (true) with check (true);
+drop policy if exists "own goals" on public.goals;
+create policy "own goals" on public.goals
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
 
 drop policy if exists "anon all notes" on public.notes;
-create policy "anon all notes" on public.notes
-  for all to anon using (true) with check (true);
+drop policy if exists "own notes" on public.notes;
+create policy "own notes" on public.notes
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
+
+drop policy if exists "anon all journal_entries" on public.journal_entries;
+drop policy if exists "own journal_entries" on public.journal_entries;
+create policy "own journal_entries" on public.journal_entries
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
 
 -- Starter goals, so the Goals section is not empty on first use.
 -- Note: this insert does NOT overwrite goals already in the table. To rename

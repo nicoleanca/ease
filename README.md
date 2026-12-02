@@ -13,6 +13,7 @@ Ease is a calm personal planner that eases mental load and keeps you organised, 
 
 ## What it does (v2)
 
+- **Sign in with Google** — your planner is private: anyone who isn't signed in sees only a calm sign-in screen, never your data. Sign in with your Gmail, no new password, and the header shows \"Signed in as …\" with a Sign out button. Row Level Security is owner-only — every row has a `user_id`, and only you can read or write your own rows. Your existing rows are claimed for you on first sign-in.
 - **Warm Minimal design** — warm cream background, sage green actions, soft pastel accents, built with Tailwind CSS + shadcn/ui. A handwritten "ease" logo (lowercase) in the Sacramento font writes itself once when the page first loads, then stays still.
 - **Life tabs, each in its own colour, on the right of the calendar** — All, Work, Sport, Health, Creative, Holiday, Personal events, Cora, Birthdays, Chores, and Other. Each tile is coloured for its area (soft area background, area-coloured border and dot, dark text so it stays readable), so the colour is carried by the tiles themselves — there is no separate colour legend under the calendar. On desktop the tiles sit in a vertical column on the right-hand side of the calendar; on a phone they sit below the calendar as a horizontal scroll row, since a side column won't fit. Tap a tile and the week, Today, tasks and goals filter to just that part of life. Everything is user-inputted — no hardcoded tasks or goals. The colour-coded dots on the calendar days themselves stay.
 - **Every task has an area** — Work, Sport, Health, Creative, Holiday, Personal events, Cora, Birthdays, Chores or Other. No uncategorised tasks: when you add a task you pick its area (it defaults to the tab you have open), and an old task with no area is flagged "Needs an area". Tasks that don't fit anywhere go under Other.
@@ -29,8 +30,10 @@ Ease is a calm personal planner that eases mental load and keeps you organised, 
 - **Today, in one small tile** — compact, right under the calendar and above Tasks and Notes, and it follows the period selected above: Today shows only today's events, birthdays and todos; Week shows only that week's, grouped by day; Month shows only that month's, grouped by day — nothing from outside the selected period, and days with nothing on them are left out so the tile stays small. Timed items as a short list (time, area colour, title — tick a task off right there), untimed items after them, all-day bars on top when there is one, and the progress ring, "x of y done" counter and streak kept small — the counts follow the selected period too. Gamified the Atomic Habits way: after every bite-sized task you get a small reward prompt — for example, walk Cora after a task you didn't enjoy — so finishing a step trains your brain to do more. "See the full day timeline, 08:00–22:00" (Today view only) switches the calendar above to its Today view, where the full tall timeline lives.
 - **Chores is a life-area tab** — not a separate tile. Tap Chores and the week, Today, tasks and goals filter to household chores for the Apartment goal: reorganising, redecorating, keeping it tidy. Add a chore with how often it happens (daily / weekly / one-off), tick it off, and get the same small Atomic Habits reward as a task. Chores are tasks with area "Chores", stored in the `tasks` table (marked `is_chore`), so running `supabase/schema.sql` again adds the two new columns.
 - **Goals, long-term and short-term** — progress bars, a slider to update progress, and a next step for each goal. The next step is a dropdown over the tasks linked to the goal, grouped into Past (done), Current and Future (to do) — picking one makes it the current next step. Tasks can be linked to a goal from the goal card or from a task's fuller edit panel. Add a goal in Add, with its area and term.
+- **Feeling extra productive?** — an optional section after Goals, for a good day when I feel like putting my life together. Closed by default, so it never nags. Inside are personalised suggestions from my actual data, only the ones that apply: life areas with no long-term goal yet (one tap opens Add with that area and long-term already set), long-term goals to review (lowest progress first, with a "Review by" hint two months after the goal was created), and areas I haven't touched in the last month (gently flagged, one tap to add something small there). If everything's covered, it just says so — "Everything's covered — enjoy the good day."
+- **Journal — an open book at the bottom** — the last section on the page, after Add. It looks like an open book: two warm paper pages side by side on desktop (left — what I did that day; right — my thoughts), stacked on a phone, with a spine down the middle and ruled lines to write on. It follows the selected day, like Notes, and ‹ › turn the page to another day. The left page is a gentle, read-only record pulled from my actual data — the tasks I ticked off and the events that happened that day (birthdays too) — and the right page is a free-writing area for my notes and thoughts of the day, saved per day as I type. For a productive day there are stickers to add — a small, calm set (⭐ 🌸 ☀️ 💛 🍃 🏅), picked by me, shown on the page, saved with the entry, removable by tapping again. If most of the day's tasks are done, the book suggests a sticker — it never sticks one on by itself. Journal is separate from the per-day Notes next to Tasks, which stays as it is.
 - **Add — one big section for adding things** — titled only "Add", at the bottom of the page after Goals — a collapsible dropdown, closed by default. First pick what you're adding — Event, Birthday, Goal or Holiday — then one question per step (what, which day, what time, which tile…), then Save. The add forms that used to be scattered in Today (add an event, add a birthday) and in Goals (add a goal) live here now, and only here — Today keeps its timeline, events list, to-dos and progress, with no add forms in it. A holiday is a multi-day, all-day event (e.g. London, 27 Nov – 6 Dec), so it shows as an all-day bar on every day in its span. Tasks and Notes are not in Add: Tasks has its own "+" row and Notes is its own free area.
-- **Modular home page** — Calendar (with the tiles beside it), Today, Tasks and Notes side by side, Goals and Add are separate sections, in that order, built so they can be reordered, hidden and customised later. Chores is a life-area tab, not a section.
+- **Modular home page** — Calendar (with the tiles beside it), Today, Tasks and Notes side by side, Goals, "Feeling extra productive?", Add and Journal are separate sections, in that order, built so they can be reordered, hidden and customised later. Chores is a life-area tab, not a section.
 
 Data is saved in Supabase (hosted Postgres) so it stays in sync across phone and laptop. If Supabase isn't configured yet, the app falls back to saving on the device only, and says so on screen.
 
@@ -100,13 +103,25 @@ In Add, pick **Birthday** and add a loved one's name and their birthday date. On
 
 Goals are split into **Long-term** and **Short-term**, each with a progress bar, a slider to update progress, and a next step. Add a goal in Add, with its area and term — the area is required and defaults to the tile you have open, and every goal shows in its tile's colour. The Goals section filters by the selected tile, like Tasks. Each goal has an area dropdown to change its tile, and can be reordered by drag and drop (or ↑ / ↓) — the order is saved. The next step is a dropdown over the tasks linked to the goal, grouped into Past (done), Current and Future (to do); picking one makes it the current next step. Link a task to a goal from the goal card or from the task's fuller edit panel. My goals include the creative atelier, a psychology degree, Apartment (next step: turn the balcony into a creative space), and Product Owner / Project Manager.
 
+### Feeling extra productive?
+
+After Goals sits **"Feeling extra productive?"** — a section for a good day, when I feel like putting my life together. It starts closed, so it never nags, and only shows suggestions that actually apply, computed from my data: areas with no long-term goal yet (one tap opens Add with that area and long-term already set), long-term goals to review (lowest progress first, with a "Review by" hint two months after the goal was created — long-term goals are meant to be reviewed after a couple of months), and areas with nothing in them in the last month (gently flagged, one tap to add something small). Work, Birthdays and Holiday are left out of the "neglected" list — work happens every weekday anyway, birthdays only come once a year, and trips are occasional. If nothing applies, it just says "Everything's covered — enjoy the good day."
+
+### Journal
+
+At the very bottom of the page, after Add, sits the **Journal** — an open book. Two warm paper pages side by side on desktop (left page: what I did that day; right page: my thoughts), stacked on a phone, with a spine down the middle and ruled lines to write on. It shows the selected day — the same day as the calendar, Today and Notes — and ‹ › beside the date turn the page to the previous or next day.
+
+The left page writes itself, gently, from my actual data: the tasks I ticked off that day (with their times) and the events that happened (birthdays too). Nothing to fill in — it's the record of the day. The right page is mine to write in: notes and thoughts about the day, saved as I type, for that day. It is separate from Notes next to Tasks — Notes is the short per-day note, Journal is the longer record at the bottom.
+
+For a productive day, there are **stickers**: a small, calm set (⭐ star, 🌸 flower, ☀️ sun, 💛 heart, 🍃 leaf, 🏅 well done). Tap one to stick it on the day, tap it again to take it off — each sticker once per day. If most of the day's tasks are done, the book suggests a sticker ("Looks like a productive day — fancy a sticker?"), but it never sticks one on by itself.
+
 ## Principles I built this by
 
 - **Plan first, analyse, conclude, then act.** I don't jump straight into building — I plan, look at the plan, reach a conclusion, and only then take action.
 - **Test ideas before big changes.** Ease started very basic on purpose, and I stayed at Oracle while testing the creative atelier idea — same approach here: small steps, see how they feel, then grow.
 - **Mobile-first and responsive.** I mainly use my phone and my work laptop, so the app has to be nice on a phone as well as on desktop — big tap targets, cards that stack, nothing that needs pinching to read.
 - **Calm and soft.** The Warm Minimal look — warm cream with sage, soft pastel accents — and a handwritten "ease" logo (lowercase) in Sacramento that draws itself once on first load, then stays static. The app should ease mental load, not add to it.
-- **Modular, customisable later.** The calendar (with the tiles beside it), Today, Tasks, Goals and Add are separate sections, built so they can be reordered, hidden and customised later — with the calendar always first, as the focal point.
+- **Modular, customisable later.** The calendar (with the tiles beside it), Today, Tasks, Goals, "Feeling extra productive?" and Add are separate sections, built so they can be reordered, hidden and customised later — with the calendar always first, as the focal point.
 - **Timed things at their time, untimed things untimed.** Most events have a time and belong on the timeline; a to-do with no set time should never be forced into a time slot — it lives under "No set time".
 - **Work is a line, not a block.** Work fills 9:00–18:00 almost every weekday, so a big Work block would hide everything else that happens during the day. A thin line on the right edge says "work is happening" without taking the space — and it disappears on public holidays and my own holidays.
 - **Everything user-inputted.** My long-term goals, my short-term goals, my tasks — all entered by me. No preset data, except clearly-labelled sample goals to start from.
@@ -137,6 +152,54 @@ Open http://localhost:3000.
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 
    Find them in Supabase: Project Settings → API. The `service_role` key is never shared or committed.
+3. Enable Google sign-in in Supabase (Dashboard → Authentication → Providers → Google): turn the Google provider on. Supabase gives you the Client ID / Client Secret steps there — create the OAuth client in Google Cloud Console if you haven't already, and paste its ID and secret into Supabase.
+4. Add the redirect URLs in Supabase (Dashboard → Authentication → URL Configuration → Redirect URLs): `https://ease2026.vercel.app` and, for local dev, `http://localhost:3000`. The app redirects back to the site itself after Google sign-in, so the live URL must be listed or sign-in fails.
+5. Run `supabase/schema.sql` in the SQL Editor (step 1 above) — the v2.22 version adds a `user_id` column to every table and replaces the old permissive anon policies with owner-only ones, so only you (signed in with Google) can read or write your rows. If you'd rather run just the auth change instead of the whole file, the block is in "Sign in with Google (v2.22)" below.
+
+### Sign in with Google (v2.22)
+
+The app now has sign-in, so your planner is private. Tap "Sign in with Google" on the sign-in screen (your Gmail, `nicoleanca06@gmail.com`, no new password) and the header shows "Signed in as …" with a Sign out button. Anyone who isn't signed in sees only the sign-in screen — never your tasks, events, goals or notes.
+
+What changed in the database: every table (`tasks`, `events`, `goals`, `notes`) has a `user_id` column (the Supabase Auth user id). Every new row the app saves is stamped with your id, and reads only ask for your rows. Your existing rows have no `user_id` yet — on your first sign-in the app claims them for you (sets `user_id` to your id on every row that has none) and says so on screen, so nothing you already have is lost. If the app says the `user_id` column is missing, run the SQL below (or the whole `supabase/schema.sql`) and refresh.
+
+Run this once in the SQL Editor:
+
+```sql
+alter table public.tasks add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.events add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.goals add column if not exists user_id uuid references auth.users (id) on delete cascade;
+alter table public.notes add column if not exists user_id uuid references auth.users (id) on delete cascade;
+
+drop policy if exists "anon all tasks" on public.tasks;
+drop policy if exists "own tasks" on public.tasks;
+create policy "own tasks" on public.tasks
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
+
+drop policy if exists "anon all events" on public.events;
+drop policy if exists "own events" on public.events;
+create policy "own events" on public.events
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
+
+drop policy if exists "anon all goals" on public.goals;
+drop policy if exists "own goals" on public.goals;
+create policy "own goals" on public.goals
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
+
+drop policy if exists "anon all notes" on public.notes;
+drop policy if exists "own notes" on public.notes;
+create policy "own notes" on public.notes
+  for all to authenticated
+  using (user_id = auth.uid() or user_id is null)
+  with check (user_id = auth.uid());
+```
+
+If you haven't run the SQL yet, the app still works — it falls back to the old permissive policies and shows a banner saying to run `supabase/schema.sql`. The localStorage fallback is only used when Supabase isn't configured at all (local preview), never as a way to share data between users.
 
 ### Renaming the live "Grandparents' apartment" goal (v2)
 
@@ -164,20 +227,21 @@ The code lives in GitHub at https://github.com/nicoleanca/ease and deploys autom
 - **Styling / UI:** Tailwind CSS 3.4 + shadcn/ui — `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` for icons. Warm Minimal theme: warm cream background, sage green actions, soft pastel accents per life area.
 - **Hosting:** Vercel, auto-deploying from GitHub (`ease2026` → https://ease2026.vercel.app), framework set to Next.js via `vercel.json`
 - **Database:** Supabase (hosted Postgres, Central EU / Frankfurt). The app uses only the public anon key (`NEXT_PUBLIC_SUPABASE_ANON_KEY`) with Row Level Security; the `service_role` key is never used in the app, shared, or committed.
-- **Auth:** planned — Google sign-in, so only the owner can see tasks and goals. Until then, v2 uses permissive anon RLS policies (see the note in `supabase/schema.sql`).
+- **Auth:** Supabase Auth, Google sign-in (v2.22) — sign in with Gmail, no new password. Row Level Security is owner-only: every row has a `user_id`, and only the signed-in owner can read or write her own rows. The `service_role` key is still never used in the app.
 - **Accessibility:** semantic landmarks, visible focus rings, 44px+ tap targets, labelled inputs, keyboard-navigable week strip and tabs, reduced-motion respected.
 - **Version control:** GitHub (`nicoleanca/ease`, public, MIT, default branch `main`). `node_modules/` and `.env` are never tracked.
 
 ### Data model
 
-`supabase/schema.sql` creates four tables:
+`supabase/schema.sql` creates five tables:
 
 - `tasks` — to-dos, with `area` (Work, Sport, Health, Creative, Holiday, Personal events, Cora, Birthdays, Chores, Other), an optional `start_time` (a task with a time shows on the day timeline; without one it is untimed), `duration_minutes` (how long it takes — e.g. 15 min for Cora's morning walk, 30 min for the evening one), `follow_up` (the "Then …" step right after, e.g. "Feed Cora"), `recurrence` / `frequency` — one field, `one-off` / `daily` / `weekly` — and `done_dates`, the per-day completion dates for recurring tasks, plus `sort_order`, the manual order on the Tasks list. A chore is a task with area "Chores" (marked `is_chore`).
 - `events` — calendar events, with `area`. Birthdays are events with area "Birthdays" and `is_birthday` set — only their day and month recur, every year. A multi-day event has an `end_day` (e.g. the "London" holiday, 27 Nov – 6 Dec); an event with no `start_time` is all-day and shows as a bar across the top of the day.
 - `goals` — long-term and short-term goals, with `area` and `term` (`long-term` / `short-term`), a progress value, a `next_step`, and a `sort_order` for the manual order. Tasks link to a goal with `goal_id` on `tasks`.
-- `notes` — free notes.
+- `notes` — free notes, one per day (the Notes section next to Tasks).
+- `journal_entries` — the Journal, one entry per day (`day`, `content`, `stickers` — a small list of sticker ids for a productive day).
 
-All four tables have Row Level Security enabled. Re-running `schema.sql` is safe: it uses `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` and `ON CONFLICT DO NOTHING` for the starter goals, so it adds missing columns without overwriting existing data.
+All five tables have Row Level Security enabled, owner-only since v2.22: every row carries a `user_id` (the Supabase Auth user id), and the policies only let the signed-in owner read or write rows where `user_id` is her id — or rows with no `user_id` yet, which the app claims for her on first sign-in. Unauthenticated users get nothing. Re-running `schema.sql` is safe: it uses `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` and `ON CONFLICT DO NOTHING` for the starter goals, so it adds missing columns without overwriting existing data.
 
 ## Commit messages
 
@@ -425,6 +489,34 @@ My approach from the start: plan first, analyse the plan, reach a conclusion, th
 - **The gamifying bit follows the period too:** the progress ring, "x of y done" counter and streak count the selected period, not just one day. The reward prompt after a completed task is unchanged.
 - **Birthdays follow the period too:** the Birthdays section in Today only appears when a birthday falls inside the selected period (the old "next birthdays soonest first, no matter the period" list is gone). The heading also names the period — "Week 30 Nov – 6 Dec" or "December 2026" — and "See the full day timeline" only shows in the Today view.
 - No Supabase change needed.
+- Held locally — not pushed — until I say push.
+
+### v2.21 — "Feeling extra productive?" (2 December 2026)
+
+- **A new section after Goals, before Add** — titled "Feeling extra productive?", for a good day when I feel like putting my life together. It starts collapsed (like Add), so it never nags — I open it when I want it. Page order now: calendar + tiles, Today, Tasks 60% / Notes 40%, Goals, "Feeling extra productive?", then Add.
+- **Three kinds of suggestions, only the ones that apply, computed from my actual data** (all areas, not just the tile I have open): (1) life areas with no long-term goal yet — one tap opens Add with that area and long-term already set; (2) long-term goals to review — lowest progress first, up to three, each with a "Review by" hint two months after the goal was created, and a Review button that jumps to the goal and opens it for editing; (3) areas with nothing in them in the last month (and nothing coming up in the next week) — gently flagged ("Nothing here in the last month — one small thing counts"), one tap to add something small there. If nothing applies, it just says "Everything's covered — enjoy the good day."
+- **No invented dates, no new database column.** Goals have no "last updated" timestamp, so "hasn't progressed in a while" is proxied honestly by lowest progress first (oldest first on a tie), and the review hint is two months after the goal's `created_at` — "Review in a couple of months" when there is no date. Work, Birthdays and Holiday are left out of the "neglected" list: work happens every weekday anyway, birthdays only come once a year, and trips are occasional. Undated tasks don't count as activity (they fall on every day), so they can't hide a neglected area.
+- No Supabase change needed.
+- Held locally — not pushed — until I say push.
+
+### v2.22 — Google sign-in, owner-only data (2 December 2026)
+
+- **Auth first, AI later.** I decided the next stage is authentication first, then thinking about the AI helper. So v2.22 adds sign-in and nothing else AI — the AI ideas (reminders like booking weekend ballet or pole dance classes, or ordering food) are still to think through first.
+- **Sign in with Google, no new password.** A calm sign-in screen greets anyone who isn't signed in — no data shows until then. "Sign in with Google" uses my Gmail (`nicoleanca06@gmail.com`); once signed in, the header shows "Signed in as …" and a Sign out button. Signing out clears the data from the screen at once.
+- **Owner-only Row Level Security.** Every table has a `user_id` column (the Supabase Auth user id). The app stamps it on every insert and reads only my rows. The old permissive anon policies (anyone with the anon key could read/write everything) are dropped in `supabase/schema.sql` and replaced with owner-only policies for authenticated users.
+- **My existing data is claimed, not lost.** Rows created before sign-in have no `user_id`. On my first sign-in the app claims them for me — it sets `user_id` to my id on every row that has none — and says on screen how many rows it claimed. Only an update that sets `user_id` to my own id passes the policy, so nobody can claim someone else's rows.
+- **It doesn't break if I haven't run the SQL yet.** If the live database has no `user_id` column, reads fall back to the plain read, inserts retry without the column, and a banner says to run `supabase/schema.sql` — the app keeps working under the old policies until I run it. The localStorage fallback is only for when Supabase isn't configured at all (local preview).
+- **Setup I still need to do in Supabase:** enable the Google provider (Authentication → Providers → Google), add `https://ease2026.vercel.app` (and `http://localhost:3000` for dev) as redirect URLs (Authentication → URL Configuration), and run `supabase/schema.sql` — or just the auth SQL block in "Sign in with Google (v2.22)" above.
+- Held locally — not pushed — until I say push.
+
+### v2.23 — Journal, an open book at the bottom (2 December 2026)
+
+- **A new section at the very bottom, after Add** — titled "Journal", looking like an open book: two warm paper pages side by side on desktop (left — what I did that day; right — my thoughts), stacked on a phone, warm paper colour, ruled lines, a spine down the middle. Page order now: calendar + tiles, Today, Tasks 60% / Notes 40%, Goals, "Feeling extra productive?", Add, then Journal.
+- **What I did, written for me.** The left page is a gentle, read-only record of the selected day, pulled from my actual data (all areas, not the tile filter): the tasks I ticked off, with their times, and the events that happened that day, birthdays too. If nothing's ticked off yet, it just says so — "Nothing ticked off yet — the day isn't over."
+- **Thoughts, saved per day.** The right page is a free-writing area for my notes and thoughts of the day, saved as I type (600ms debounce, flushed when I change days), in a new `journal_entries` table (`day`, `content`, `stickers`), one entry per day, owner-only RLS like the other tables. If Supabase isn't configured it falls back to this device only, and a failed write shows the banner instead of losing the entry. Notes next to Tasks stays exactly as it is — Journal is a separate, longer record, not a replacement.
+- **Stickers for a productive day.** A small, calm set — ⭐ 🌸 ☀️ 💛 🍃 🏅 — picked from a row under the writing page, shown big on the page, saved with the entry, removable by tapping again (each sticker once per day). If at least 3 tasks were due and 80% or more are done, the book suggests a sticker — it never sticks one on by itself. ‹ › beside the date turn the page to another day.
+- Supabase: run `supabase/schema.sql` (it creates `journal_entries` with its unique index and owner-only policy), or just this block:
+  `create table if not exists public.journal_entries (id uuid primary key default gen_random_uuid(), day date not null, content text not null default '', stickers text[] not null default '{}', user_id uuid references auth.users (id) on delete cascade, created_at timestamptz not null default now()); create unique index if not exists journal_entries_day_unique on public.journal_entries (day); alter table public.journal_entries enable row level security; create policy "own journal_entries" on public.journal_entries for all to authenticated using (user_id = auth.uid() or user_id is null) with check (user_id = auth.uid());`
 - Held locally — not pushed — until I say push.
 
 <!-- deploy trigger: Vercel reconnected to nicoleanca/ease on 2026-12-01 -->
