@@ -3000,6 +3000,8 @@ export default function Home() {
 
       <footer className="mt-10 text-center text-sm text-mutedink">
         Ease — big days, bite-sized · Untangle your day, one small step at a time.
+        <br />
+        Built with Muse, Meta&apos;s personal AI agent.
       </footer>
     </main>
   );
