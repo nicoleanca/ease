@@ -9,6 +9,14 @@
 
 Ease is a calm personal planner that eases mental load and keeps you organised, turning big daunting days and goals into bite-sized steps, so you get time back, feel inspired, and empowered.
 
+## Why I built this
+
+I'm a visual person. I need to see my day laid out in front of me — the calendar, the tasks, all of it — and cross things off as I go. There's something about that little line through a task that tells your brain: look, you did that.
+
+Without it, everything just piles up in my head. The multitasking, the speed of it all, a hundred little things fighting for attention every day — it's easy to lose track and feel like you're drowning in it.
+
+So I built Ease to get it out of my head and onto one calm page. See it, do one small thing, cross it off, breathe. That's the whole idea.
+
 > Built with Muse, Meta's personal AI agent, as a planning and building partner — from the first idea, through naming and branding, to the live app.
 
 ## What it does
