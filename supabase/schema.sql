@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.15 — per-day Notes, Health tile, persistence fixes)
+-- Ease — Supabase schema (v2.16 — task-edit fix, every column migrated)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -84,6 +84,34 @@ alter table public.goals add column if not exists area text not null default 'Pe
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
 alter table public.goals add column if not exists sort_order int;
 alter table public.tasks add column if not exists goal_id uuid references public.goals (id) on delete set null;
+
+-- v2.16 migration: ADD COLUMN IF NOT EXISTS for EVERY column the
+-- app writes, so one full run of this file fixes a live DB built
+-- from individual SQL lines. That is how the live DB was built —
+-- Nicole ran the small blocks, never the whole file — so it never
+-- got tasks.area or events.area: task edits then failed with
+-- "Could not find the 'area' column of 'tasks' in the schema
+-- cache", the whole edit reverted, and the task kept its old
+-- colour and place on the calendar. The London holiday seed below
+-- also never landed, so the Work line still showed Wed–Fri of the
+-- London trip. The CREATE TABLEs above are no-ops on an existing
+-- DB and the ALTERs above only covered columns added after v1;
+-- these cover the rest, including the v1 columns themselves, so
+-- after one full run nothing the app writes can be missing.
+alter table public.tasks add column if not exists title text not null default '';
+alter table public.tasks add column if not exists done boolean not null default false;
+alter table public.tasks add column if not exists due_date date;
+alter table public.events add column if not exists title text not null default '';
+alter table public.events add column if not exists day date;
+alter table public.events add column if not exists start_time time;
+alter table public.events add column if not exists end_time time;
+alter table public.events add column if not exists notes text;
+alter table public.goals add column if not exists title text not null default '';
+alter table public.goals add column if not exists description text;
+alter table public.goals add column if not exists progress int not null default 0;
+alter table public.goals add column if not exists next_step text;
+alter table public.notes add column if not exists content text not null default '';
+alter table public.notes add column if not exists day date;
 
 -- Notes holds one note per day (day -> content). The Notes section
 -- IS the selected day's note — no free area, no title, no area.
@@ -178,6 +206,41 @@ where not exists (select 1 from public.events where title = 'Threesix Intermedia
 insert into public.events (title, day, start_time, end_time, area)
 select 'Psiho', '2026-12-14', '13:00', '14:00', 'Health'
 where not exists (select 1 from public.events where title = 'Psiho');
+
+-- Birthdays imported from Nicole's Apple Calendar Birthdays
+-- calendar. Only the day and month repeat each year, so the year
+-- here (2027) is just a placeholder date. Gabriela Bff's 29th
+-- Birthday is listed twice in Apple Calendar — it is seeded once.
+-- Mamaie's birthday (4 Dec) is deliberately NOT here — Mamaie has
+-- died, and Nicole asked for her birthday to be removed.
+insert into public.events (title, day, start_time, area, is_birthday) select 'Razvan Oracle', '2027-03-17', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Razvan Oracle');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Harry''s 31st Birthday', '2027-04-08', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Harry''s 31st Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Costin Ro', '2027-05-12', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Costin Ro');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Rares Oracle', '2027-05-12', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Rares Oracle');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Irina', '2027-05-16', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Irina');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Tata', '2027-05-21', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Tata');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Horatiul', '2027-05-24', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Horatiul');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Lexi', '2027-05-26', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Lexi');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Nicole Anca''s 28th Birthday', '2027-06-01', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Nicole Anca''s 28th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Natasha Mcr', '2027-06-14', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Natasha Mcr');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Tataru', '2027-06-17', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Tataru');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Adrian G Oracle', '2027-07-01', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Adrian G Oracle');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Iulia Margarit', '2027-07-04', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Iulia Margarit');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Iustina Matei Mcr', '2027-07-07', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Iustina Matei Mcr');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Matei Manchester', '2027-07-30', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Matei Manchester');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Meri Peri', '2027-08-20', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Meri Peri');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Mama', '2027-08-30', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Mama');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Ana', '2027-09-10', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Ana');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Crissy', '2027-09-26', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Crissy');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Lori', '2027-09-27', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Lori');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Rares'' 27th Birthday', '2027-09-28', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Rares'' 27th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Mihai Anca''s 37th Birthday', '2027-10-13', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Mihai Anca''s 37th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Gabriela Bff''s 29th Birthday', '2027-10-22', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Gabriela Bff''s 29th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Mihai Vechi''s 31st Birthday', '2027-10-28', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Mihai Vechi''s 31st Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Dabu', '2027-10-29', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Dabu');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Sacha''s 30th Birthday', '2027-11-17', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Sacha''s 30th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Brind''s 28th Birthday', '2027-11-24', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Brind''s 28th Birthday');
+insert into public.events (title, day, start_time, area, is_birthday) select 'Danutz''s 29th Birthday', '2027-11-25', null, 'Birthdays', true where not exists (select 1 from public.events where title = 'Danutz''s 29th Birthday');
 
 insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, follow_up, area, sort_order)
 select 'Walk Cora (morning)', '2026-12-07', '08:00', 15, 'daily', 'daily', 'Feed Cora', 'Cora', 10
