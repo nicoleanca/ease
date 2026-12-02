@@ -1,4 +1,4 @@
--- Ease — Supabase schema (v2.12 — goal reorder, goal area + next-step dropdowns)
+-- Ease — Supabase schema (v2.15 — per-day Notes, Health tile, persistence fixes)
 -- Run this in Supabase: SQL Editor → New query → paste → Run.
 -- It is safe to run more than once (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / DROP POLICY IF EXISTS).
 
@@ -84,6 +84,28 @@ alter table public.goals add column if not exists area text not null default 'Pe
 alter table public.goals add column if not exists term text not null default 'long-term' check (term in ('long-term', 'short-term'));
 alter table public.goals add column if not exists sort_order int;
 alter table public.tasks add column if not exists goal_id uuid references public.goals (id) on delete set null;
+
+-- Notes holds one note per day (day -> content). The Notes section
+-- IS the selected day's note — no free area, no title, no area.
+-- `title` is only legacy (old titled cards / the old free area),
+-- kept so old rows can be migrated, not for new notes.
+-- The table is created BEFORE the ALTERs below: the old file ran
+-- the ALTERs first, so on a fresh database they errored ("relation
+-- does not exist") before the table existed.
+create table if not exists public.notes (
+  id uuid primary key default gen_random_uuid(),
+  title text,
+  content text not null default '',
+  day date,
+  created_at timestamptz not null default now()
+);
+-- The upsert in the app (`onConflict: "day"`) needs a unique
+-- constraint on day. Databases created with the v1 schema have no
+-- such constraint (CREATE TABLE IF NOT EXISTS is a no-op there),
+-- so add it as an index — without it, saving a per-day note failed
+-- with "no unique or exclusion constraint matching the ON CONFLICT
+-- specification" and the note never reached the database.
+create unique index if not exists notes_day_unique on public.notes (day);
 -- Notes section (v2.11, v2.13): free notes have a title and are
 -- not tied to a day, so day is no longer required. Notes have no
 -- area — they are just random thoughts, untied to any tile. If an
@@ -91,19 +113,6 @@ alter table public.tasks add column if not exists goal_id uuid references public
 alter table public.notes add column if not exists title text;
 alter table public.notes drop column if exists area;
 alter table public.notes alter column day drop not null;
-
--- Notes holds two things: per-day notes (a day, no title — the
--- Today tile's "How the day went", one per day) and free notes (a
--- title + a line or two, no day — the Notes section). Neither has
--- an area.
-create table if not exists public.notes (
-  id uuid primary key default gen_random_uuid(),
-  title text,
-  content text not null default '',
-  day date,
-  created_at timestamptz not null default now(),
-  unique (day)
-);
 
 -- Row Level Security on, with permissive anon policies for v1.
 -- NOTE: this means anyone with the anon key can read/write these tables.
@@ -153,6 +162,22 @@ where not exists (select 1 from public.events where title = 'London');
 insert into public.events (title, day, start_time, notes, area)
 select 'BA878 · London Heathrow → Bucharest', '2026-12-06', '18:50', 'Terminal 3. Arrives 00:05 Mon 7 Dec, Bucharest (OTP).', 'Holiday'
 where not exists (select 1 from public.events where title = 'BA878 · London Heathrow → Bucharest');
+
+-- From Nicole's Apple Calendar, 27 Nov – 14 Dec 2026. Public
+-- holidays are NOT added as events — the public-holiday bar covers
+-- them (St Andrew 30 Nov, National Day 1 Dec). Each event carries
+-- its area, so it shows in the right tile colour and filter.
+insert into public.events (title, day, start_time, end_time, area)
+select 'Dinner kent chris', '2026-11-28', '19:00', '20:00', 'Personal events'
+where not exists (select 1 from public.events where title = 'Dinner kent chris');
+
+insert into public.events (title, day, start_time, end_time, notes, area)
+select 'Threesix Intermediate (Women''s only)', '2026-11-30', '18:30', '19:20', '32 Shipwright Street, London', 'Sport'
+where not exists (select 1 from public.events where title = 'Threesix Intermediate (Women''s only)');
+
+insert into public.events (title, day, start_time, end_time, area)
+select 'Psiho', '2026-12-14', '13:00', '14:00', 'Health'
+where not exists (select 1 from public.events where title = 'Psiho');
 
 insert into public.tasks (title, due_date, start_time, duration_minutes, recurrence, frequency, follow_up, area, sort_order)
 select 'Walk Cora (morning)', '2026-12-07', '08:00', 15, 'daily', 'daily', 'Feed Cora', 'Cora', 10

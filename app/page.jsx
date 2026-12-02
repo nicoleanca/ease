@@ -10,10 +10,10 @@ import { cn } from "../lib/utils";
 /* calendar, which is always first — it is the focal point). To       */
 /* reorder, hide or customise a section later, edit that one array.   */
 /* Order down the page: calendar + tiles together, then Tasks (60%)
-   and Notes (40%) side by side, then Today, then Goals. Chores is
+   and Notes (40%) side by side, then Today, then Add, then Goals. Chores is
    NOT a module — it is a life-area tab (see AREAS), just like Work,
    Sport or Cora. Tapping it filters the whole page. */
-const MODULES = ["calendar", "tasks", "notes", "today", "goals"];
+const MODULES = ["calendar", "tasks", "notes", "today", "goals", "add"];
 
 const FREQUENCIES = [
   { id: "daily", label: "Daily" },
@@ -26,6 +26,9 @@ const frequencyLabel = (id) => (FREQUENCIES.find((f) => f.id === id) || {}).labe
 const AREAS = [
   { id: "Work", color: "#5f7f52", soft: "#e2eadd" },
   { id: "Sport", color: "#4a7a8c", soft: "#ddeaf0" },
+  // Health: doctors appointments and anything medical (e.g. Psiho).
+  // Calm teal — distinct from the sage Work green and the Sport blue.
+  { id: "Health", color: "#2e7d74", soft: "#ddefe9" },
   { id: "Creative", color: "#b06a8a", soft: "#f6e3ec" },
   { id: "Holiday", color: "#a5762e", soft: "#f5e9d3" },
   { id: "Personal events", color: "#7a6ab0", soft: "#e9e4f6" },
@@ -242,6 +245,11 @@ function sampleEvents() {
     // Flight home: BA878, Sun 6 Dec, LHR Terminal 3 → Bucharest (OTP),
     // departing 18:50 London time, arriving 00:05 Mon 7 Dec local time.
     { id: "e-sample-flight", title: "BA878 · London Heathrow → Bucharest", day: "2026-12-06", start_time: "18:50", end_time: null, notes: "Terminal 3. Arrives 00:05 Mon 7 Dec, Bucharest (OTP).", area: "Holiday", is_sample: true },
+    // From Nicole's Apple Calendar, 27 Nov – 14 Dec (public holidays
+    // are NOT added as events — the public-holiday bar covers them).
+    { id: "e-sample-dinner", title: "Dinner kent chris", day: "2026-11-28", start_time: "19:00", end_time: "20:00", area: "Personal events", is_sample: true },
+    { id: "e-sample-threesix", title: "Threesix Intermediate (Women's only)", day: "2026-11-30", start_time: "18:30", end_time: "19:20", notes: "32 Shipwright Street, London", area: "Sport", is_sample: true },
+    { id: "e-sample-psiho", title: "Psiho", day: "2026-12-14", start_time: "13:00", end_time: "14:00", area: "Health", is_sample: true },
   ];
 }
 
@@ -395,14 +403,22 @@ export default function Home() {
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [goals, setGoals] = useState([]);
-  // `notes` is the per-day "How the day went" map (day -> text) used
-  // by the Today tile. `freeNotes` is the Notes section: one
-  // free-writing area, saved as you type.
+  // `notes` is the per-day notes map (day -> text). There is only
+  // ONE notes area: the Notes section (40% next to Tasks) IS the
+  // per-day note — it shows the selected day's note, and what is
+  // written there is saved for that day. The Today tile has no
+  // second copy of it. Notes have no area and no title.
   const [notes, setNotes] = useState({});
-  const [freeNotes, setFreeNotes] = useState("");
-  const [freeNotesId, setFreeNotesId] = useState(null);
-  const freeNotesIdRef = useRef(null);
   const [loaded, setLoaded] = useState(false);
+  // Shown at the top when a Supabase write fails, so a save never
+  // fails silently — the item stays on this device and Nicole can
+  // see it didn't reach the database.
+  const [dbError, setDbError] = useState("");
+  // Debounced per-day note save: typing updates the map at once,
+  // the database write follows 600ms later. Flushed at once when
+  // the selected day changes, so switching days never loses text.
+  const noteTimerRef = useRef(null);
+  const pendingNoteRef = useRef(null);
   const [reward, setReward] = useState(null);
   // Fuller edit panel for one task row: time, area, duration,
   // follow-on, due date.
@@ -416,18 +432,23 @@ export default function Home() {
   // Goals: drag-to-reorder.
   const [goalDragId, setGoalDragId] = useState(null);
   const [goalDragOverId, setGoalDragOverId] = useState(null);
+  // Which goal is being edited (its area / next-step dropdowns
+  // show only then — otherwise a goal is just its area with its
+  // colour and its next step as plain text).
+  const [editingGoalId, setEditingGoalId] = useState(null);
 
-  const [taskInput, setTaskInput] = useState("");
-  const [taskDate, setTaskDate] = useState(todayISO);
-  // Area is required for every task — no uncategorised tasks. It defaults
-  // to the currently selected tab (see the effect below); on "All" the
-  // user must pick one in the form.
-  const [taskArea, setTaskArea] = useState("");
-  const [taskRepeat, setTaskRepeat] = useState("one-off");
-  const [taskTime, setTaskTime] = useState("");
-  const [taskDuration, setTaskDuration] = useState("30");
-  const [taskFollowUp, setTaskFollowUp] = useState("");
-  const [taskError, setTaskError] = useState("");
+  // Add section: one place to add things, one step at a time.
+  // Tasks and Notes are NOT added here — Tasks has its own "+" row
+  // and Notes is its own free area. The section sits at the bottom
+  // of the page (after Goals) as a collapsible dropdown, closed by
+  // default — tap its header to expand it.
+  const [addCollapsed, setAddCollapsed] = useState(true);
+  const [addType, setAddType] = useState(null); // event | birthday | goal | holiday
+  const [addStep, setAddStep] = useState(0);
+  const [addEventDate, setAddEventDate] = useState(todayISO);
+  const [addEventEndDate, setAddEventEndDate] = useState(todayISO);
+  const [addError, setAddError] = useState("");
+  const [addSaved, setAddSaved] = useState("");
   // Tasks: inline editing, the "+" add row, drag-to-reorder.
   const [editingKey, setEditingKey] = useState(null);
   const [editingText, setEditingText] = useState("");
@@ -472,18 +493,12 @@ export default function Home() {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
 
-  // Default the add-task and add-goal areas to the selected tile
-  // (blank on "All").
+  // Default the add-goal area to the selected tile (blank on "All").
   useEffect(() => {
     setGoalArea(activeArea === "All" ? "" : activeArea);
     setGoalError("");
   }, [activeArea]);
 
-  // Default the add-task area to the selected tab (blank on "All").
-  useEffect(() => {
-    setTaskArea(activeArea === "All" ? "" : activeArea);
-    setTaskError("");
-  }, [activeArea]);
 
   /* ---------- load ---------- */
   useEffect(() => {
@@ -499,47 +514,41 @@ export default function Home() {
         if (e.data) setEvents(e.data.map(normaliseEvent));
         if (g.data) setGoals(g.data.map(normaliseGoal));
         if (n.data) {
-          // The notes table holds per-day notes (a day, no title —
-          // the Today tile's "How the day went") and the Notes
-          // section: one row titled "Notes", no day, holding the
-          // whole free-writing area. Titled note cards from the
-          // earlier Notes design are merged into that one area,
-          // once, and then removed.
+          // The notes table holds one note per day (day -> content).
+          // Old rows from earlier designs — the free-writing area
+          // (titled "Notes", no day) and titled note cards — are
+          // migrated once into today's note, then removed, so
+          // nothing Nicole wrote is lost.
           const map = {};
-          let blob = "";
-          let blobId = null;
-          const old = [];
+          const legacy = [];
           n.data.forEach((row) => {
-            if (row.title === "Notes" && !row.day) { blob = row.content || ""; blobId = row.id; }
-            else if (row.title) old.push(normaliseNote(row));
-            else if (row.day) map[row.day] = row.content;
+            if (row.day) map[row.day] = row.content || "";
+            else if (row.title) legacy.push(normaliseNote(row));
           });
-          if (old.length > 0) {
-            const merged = old.map((o) => [o.title, o.content].filter(Boolean).join("\n")).join("\n\n");
-            blob = [blob, merged].filter(Boolean).join("\n\n");
-            await supabase.from("notes").delete().in("id", old.map((o) => o.id));
+          if (legacy.length > 0) {
+            const merged = legacy.map((o) => [o.title, o.content].filter(Boolean).join("\n")).join("\n\n");
+            map[todayISO] = [map[todayISO] || "", merged].filter(Boolean).join("\n\n");
+            const ids = n.data.filter((row) => !row.day && row.title).map((row) => row.id);
+            await supabase.from("notes").delete().in("id", ids);
+            const { error: upErr } = await supabase.from("notes").upsert({ day: todayISO, content: map[todayISO] }, { onConflict: "day" });
+            if (upErr) await persistNote(todayISO, map[todayISO]);
           }
           setNotes(map);
-          setFreeNotes(blob);
-          setFreeNotesId(blobId);
-          freeNotesIdRef.current = blobId;
         }
       } else {
         setTasks(loadLocal("ease-tasks", sampleTasks()).map(normaliseTask));
         setEvents(loadLocal("ease-events", sampleEvents()).map(normaliseEvent));
         setGoals(loadLocal("ease-goals", SAMPLE_GOALS).map(normaliseGoal));
         setNotes(loadLocal("ease-notes", {}));
-        // Old titled note cards (earlier Notes design) are merged
-        // into the one free-writing area, once, on this device.
+        // Old free-writing area and titled note cards (earlier Notes
+        // designs) are migrated once into today's note, then removed.
         const oldList = loadLocal("ease-note-list", []).map(normaliseNote);
-        let blob = loadLocal("ease-free-notes", "");
-        if (oldList.length > 0) {
-          const merged = oldList.map((o) => [o.title, o.content].filter(Boolean).join("\n")).join("\n\n");
-          blob = [blob, merged].filter(Boolean).join("\n\n");
-          saveLocal("ease-free-notes", blob);
-          try { localStorage.removeItem("ease-note-list"); } catch {}
+        const blob = loadLocal("ease-free-notes", "");
+        if (oldList.length > 0 || blob) {
+          const merged = [blob, ...oldList.map((o) => [o.title, o.content].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n");
+          setNotes((prev) => ({ ...prev, [todayISO]: [prev[todayISO] || "", merged].filter(Boolean).join("\n\n") }));
+          try { localStorage.removeItem("ease-note-list"); localStorage.removeItem("ease-free-notes"); } catch {}
         }
-        setFreeNotes(blob);
       }
       setLoaded(true);
     }
@@ -550,14 +559,10 @@ export default function Home() {
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-events", events); }, [events, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-goals", goals); }, [goals, loaded]);
   useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-notes", notes); }, [notes, loaded]);
-  useEffect(() => { if (loaded && !isSupabaseConfigured) saveLocal("ease-free-notes", freeNotes); }, [freeNotes, loaded]);
-  // Notes section: saved as you type (debounced, so typing doesn't
-  // fire a save per keystroke).
-  useEffect(() => {
-    if (!loaded || !isSupabaseConfigured) return;
-    const t = setTimeout(() => { persistFreeNotes(freeNotes); }, 600);
-    return () => clearTimeout(t);
-  }, [freeNotes, loaded]);
+  // Switching days flushes any note save still waiting for its
+  // debounce, so the old day's text is written before the new
+  // day's note shows.
+  useEffect(() => () => { flushNoteSave(); }, [selectedDay]);
 
   /* ---------- derived data ---------- */
   const weekDays = useMemo(() => {
@@ -726,7 +731,6 @@ export default function Home() {
     );
     return entries;
   }, [tasks, periodDays, selectedDay, activeArea]);
-  const dayNote = notes[selectedDay] || "";
   const firstGoal = filteredGoals[0];
 
   // Areas present on a given day (for the colour-coded dots).
@@ -736,7 +740,10 @@ export default function Home() {
     events.forEach((e) => { if (eventOccursOn(e, iso)) set.add(e.area); });
     tasks.forEach((t) => { if (taskOccursOn(t, iso)) set.add(t.area); });
     const d = new Date(`${iso}T12:00:00`);
-    if (isWeekday(d)) set.add("Work");
+    // The Work dot shows only when work actually happens that day —
+    // not on a public holiday or a Holiday-area day (e.g. London).
+    if (isWeekday(d) && !RO_PUBLIC_HOLIDAYS.has(iso)
+      && !events.some((e) => e.area === "Holiday" && eventOccursOn(e, iso))) set.add("Work");
     return [...set].filter((a) => AREA_IDS.includes(a));
   };
   const hasBirthdayOn = (iso) => events.some((e) => isBirthdayOn(e, iso));
@@ -758,75 +765,48 @@ export default function Home() {
   }, [tasks]);
   const RING_C = 2 * Math.PI * 26;
 
-  /* ---------- Supabase helpers (area/term columns may not exist yet on a
-     live DB that hasn't run the new migration — retry without them) ------ */
+  /* ---------- Supabase helpers ---------- */
+  // Insert, with one targeted retry. If the live DB hasn't run a
+  // migration yet, the insert fails naming the missing column
+  // ("Could not find the 'sort_order' column … in the schema cache"
+  // from PostgREST, or `column "x" of relation "y" does not exist`
+  // from Postgres) — retry without just that one column, never
+  // without the title: the old retry stripped almost every column
+  // including the title, so a failed first insert silently produced
+  // a row with no title (or nothing at all), the item showed on
+  // this device only, and vanished on refresh. If even the retry
+  // fails, the error is shown at the top of the page (dbError) and
+  // the caller keeps the item on this device instead of dropping it.
   async function insertRow(table, row) {
     const { data, error } = await supabase.from(table).insert(row).select().single();
     if (!error) return data;
-    const stripped = { ...row };
-    delete stripped.area;
-    delete stripped.term;
-    delete stripped.title;
-    delete stripped.is_chore;
-    delete stripped.is_birthday;
-    delete stripped.end_day;
-    delete stripped.frequency;
-    delete stripped.recurrence;
-    delete stripped.start_time;
-    delete stripped.done_dates;
-    delete stripped.duration_minutes;
-    delete stripped.follow_up;
-    delete stripped.sort_order;
-    delete stripped.goal_id;
-    const retry = await supabase.from(table).insert(stripped).select().single();
-    return retry.data || null;
+    const msg = error.message || "";
+    const missing = /Could not find the '([^']+)' column/.exec(msg)
+      || /column "([^"]+)" of relation/.exec(msg);
+    if (missing && missing[1] !== "title") {
+      const stripped = { ...row };
+      delete stripped[missing[1]];
+      const retry = await supabase.from(table).insert(stripped).select().single();
+      if (!retry.error) return retry.data;
+    }
+    setDbError(`Couldn't save to Supabase (${msg || "save failed"}) — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
+    return null;
+  }
+
+  // Update one row. Returns true when it saved. On failure the
+  // caller reverts its optimistic change and the error shows at
+  // the top of the page, so the screen never claims a change that
+  // the database doesn't have.
+  async function updateRow(table, patch, id) {
+    const { error } = await supabase.from(table).update(patch).eq("id", id);
+    if (error) {
+      setDbError(`Couldn't save to Supabase (${error.message || "save failed"}) — change kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
+      return false;
+    }
+    return true;
   }
 
   /* ---------- actions ---------- */
-  async function addTask(e) {
-    e.preventDefault();
-    const title = taskInput.trim();
-    if (!title) {
-      setTaskError("Write the task first.");
-      return;
-    }
-    if (!taskArea) {
-      setTaskError("Please choose an area for this task — every task belongs to Work, Sport, Creative, Holiday, Personal events, Cora, Birthdays, Chores or Other.");
-      return;
-    }
-    setTaskError("");
-    const row = {
-      title,
-      done: false,
-      due_date: taskDate,
-      area: taskArea,
-      // Time is optional: with a time the task shows on the day timeline
-      // at that time; without one it stays an untimed to-do. Repeat is
-      // one field for every task (chores included): one-off / daily /
-      // weekly. `frequency` is kept as the same value for chores.
-      start_time: taskTime || null,
-      recurrence: taskRepeat,
-      frequency: taskRepeat,
-      duration_minutes: taskTime && taskDuration ? Number(taskDuration) : null,
-      follow_up: taskFollowUp.trim() || null,
-      sort_order: tasks.reduce((m, t) => Math.max(m, t.sort_order ?? 0), 0) + 10,
-      ...(taskArea === "Chores" ? { is_chore: true } : {}),
-    };
-    if (isSupabaseConfigured) {
-      const data = await insertRow("tasks", row);
-      // If the save fails, keep the task on this device instead of
-      // losing it silently — it still shows up in the list.
-      setTasks((prev) => [...prev, normaliseTask(data || { ...row, id: `t-${Date.now()}` })]);
-    } else {
-      setTasks((prev) => [...prev, normaliseTask({ ...row, id: `t-${Date.now()}` })]);
-    }
-    setTaskInput("");
-    setTaskTime("");
-    setTaskRepeat("one-off");
-    setTaskDuration("30");
-    setTaskFollowUp("");
-  }
-
   async function toggleTask(task, iso = selectedDay) {
     // Recurring tasks are ticked off per day (morning walk done does not
     // tick off tomorrow's walk); one-off tasks use the single done flag.
@@ -838,16 +818,16 @@ export default function Home() {
         ? (task.done_dates || []).filter((d) => d !== iso)
         : [...(task.done_dates || []), iso];
       next = { ...task, done_dates: doneDates };
-      if (isSupabaseConfigured) {
-        await supabase.from("tasks").update({ done_dates: doneDates }).eq("id", task.id);
-      }
     } else {
       next = { ...task, done: !task.done };
-      if (isSupabaseConfigured) {
-        await supabase.from("tasks").update({ done: next.done }).eq("id", task.id);
-      }
     }
     setTasks((prev) => prev.map((t) => (t.id === task.id ? next : t)));
+    if (isSupabaseConfigured) {
+      const ok = recurring
+        ? await updateRow("tasks", { done_dates: next.done_dates }, task.id)
+        : await updateRow("tasks", { done: next.done }, task.id);
+      if (!ok) setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+    }
     // Atomic Habits: reward the bite-sized win straight away.
     if (!currentlyDone) {
       setReward(REWARDS[Math.floor(Math.random() * REWARDS.length)]);
@@ -859,7 +839,11 @@ export default function Home() {
     setFocusRowKey(null);
     setTasks((prev) => prev.filter((t) => t.id !== task.id));
     if (isSupabaseConfigured) {
-      await supabase.from("tasks").delete().eq("id", task.id);
+      const { error } = await supabase.from("tasks").delete().eq("id", task.id);
+      if (error) {
+        setDbError(`Couldn't delete in Supabase (${error.message || "delete failed"}) — the task is back on this device. Run supabase/schema.sql in Supabase, then refresh.`);
+        setTasks((prev) => [...prev, task]);
+      }
     }
   }
 
@@ -873,7 +857,8 @@ export default function Home() {
     const next = { ...task, title };
     setTasks((prev) => prev.map((t) => (t.id === task.id ? next : t)));
     if (isSupabaseConfigured) {
-      await supabase.from("tasks").update({ title }).eq("id", task.id);
+      const ok = await updateRow("tasks", { title }, task.id);
+      if (!ok) setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
     }
   }
 
@@ -896,7 +881,7 @@ export default function Home() {
     setFullEditKey(null);
     setTasks((prev) => prev.map((t) => (t.id === task.id ? normaliseTask(next) : t)));
     if (isSupabaseConfigured) {
-      await supabase.from("tasks").update({
+      const ok = await updateRow("tasks", {
         due_date: next.due_date,
         start_time: next.start_time,
         duration_minutes: next.duration_minutes,
@@ -904,7 +889,8 @@ export default function Home() {
         is_chore: next.is_chore,
         follow_up: next.follow_up,
         goal_id: next.goal_id,
-      }).eq("id", task.id);
+      }, task.id);
+      if (!ok) setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
     }
   }
 
@@ -949,11 +935,12 @@ export default function Home() {
   async function persistTaskOrder(orderMap) {
     setTasks((prev) => prev.map((t) => (orderMap[t.id] !== undefined ? { ...t, sort_order: orderMap[t.id] } : t)));
     if (isSupabaseConfigured) {
-      await Promise.all(
+      const results = await Promise.all(
         Object.entries(orderMap).map(([id, sort_order]) =>
           supabase.from("tasks").update({ sort_order }).eq("id", id)
         )
       );
+      if (results.some((r) => r.error)) setDbError("Couldn't save the new task order to Supabase — it will be back to the old order on refresh. Run supabase/schema.sql in Supabase, then refresh.");
     }
   }
   function moveTaskInDay(iso, fromKey, toKey) {
@@ -971,13 +958,14 @@ export default function Home() {
     persistTaskOrder(map);
   }
 
-  async function addEvent(e) {
-    e.preventDefault();
+  // Add an event, from the Add section: title, day, optional time
+  // and end time, area. Returns true when it saved.
+  async function addEvent() {
     const title = eventTitle.trim();
-    if (!title) return;
+    if (!title) return false;
     const row = {
       title,
-      day: selectedDay,
+      day: addEventDate || selectedDay,
       start_time: eventTime || null,
       end_time: eventEndTime || null,
       area: eventArea,
@@ -986,68 +974,193 @@ export default function Home() {
     };
     if (isSupabaseConfigured) {
       const data = await insertRow("events", row);
-      if (data) setEvents((prev) => [...prev, normaliseEvent(data)]);
+      // If the save failed, the item still shows on this device
+      // (insertRow already put the error at the top of the page).
+      setEvents((prev) => [...prev, normaliseEvent(data || { ...row, id: `e-${Date.now()}` })]);
     } else {
       setEvents((prev) => [...prev, { ...row, id: `e-${Date.now()}` }]);
     }
     setEventTitle("");
     setEventTime("");
     setEventEndTime("");
+    return true;
+  }
+
+  // Add a holiday: a multi-day, all-day event (e.g. London, 27 Nov –
+  // 6 Dec). No time, area Holiday, so it shows as an all-day bar on
+  // every day in its span and the Work line is off for the whole trip.
+  async function addHoliday() {
+    const title = eventTitle.trim();
+    if (!title || !addEventDate || !addEventEndDate) return false;
+    const row = { title, day: addEventDate, end_day: addEventEndDate, start_time: null, end_time: null, area: "Holiday" };
+    if (isSupabaseConfigured) {
+      const data = await insertRow("events", row);
+      setEvents((prev) => [...prev, normaliseEvent(data || { ...row, id: `e-${Date.now()}` })]);
+    } else {
+      setEvents((prev) => [...prev, { ...row, id: `e-${Date.now()}` }]);
+    }
+    setEventTitle("");
+    return true;
   }
 
   // Add a loved one's birthday: name + date. Only the day and month
   // recur, every year — the year entered is just the date it was added
   // with, so any year works (use the birth year if you know it).
-  async function addBirthday(e) {
-    e.preventDefault();
+  async function addBirthday() {
     const name = birthdayName.trim();
-    if (!name || !birthdayDate) return;
+    if (!name || !birthdayDate) return false;
     const row = { title: name, day: birthdayDate, start_time: null, area: "Birthdays", is_birthday: true };
     if (isSupabaseConfigured) {
       const data = await insertRow("events", row);
-      if (data) setEvents((prev) => [...prev, normaliseEvent(data)]);
+      setEvents((prev) => [...prev, normaliseEvent(data || { ...row, id: `e-${Date.now()}` })]);
     } else {
       setEvents((prev) => [...prev, { ...row, id: `e-${Date.now()}` }]);
     }
     setBirthdayName("");
     setBirthdayDate("");
+    return true;
   }
 
   async function deleteEvent(event) {
     setEvents((prev) => prev.filter((x) => x.id !== event.id));
     if (isSupabaseConfigured) {
-      await supabase.from("events").delete().eq("id", event.id);
+      const { error } = await supabase.from("events").delete().eq("id", event.id);
+      if (error) {
+        setDbError(`Couldn't delete in Supabase (${error.message || "delete failed"}) — the event is back on this device. Run supabase/schema.sql in Supabase, then refresh.`);
+        setEvents((prev) => [...prev, event]);
+      }
     }
   }
 
-  async function addGoal(e) {
-    e.preventDefault();
+  async function addGoal() {
     const title = goalTitle.trim();
     if (!title) {
       setGoalError("Write the goal name first.");
-      return;
+      return false;
     }
     if (!goalArea) {
       setGoalError("Choose an area.");
-      return;
+      return false;
     }
     setGoalError("");
     const row = { title, description: "", progress: 0, next_step: goalNextStep.trim() || null, area: goalArea, term: goalTerm, sort_order: goals.reduce((m, g) => Math.max(m, g.sort_order ?? 0), 0) + 10 };
     if (isSupabaseConfigured) {
       const data = await insertRow("goals", row);
-      if (data) setGoals((prev) => [...prev, normaliseGoal(data)]);
+      setGoals((prev) => [...prev, normaliseGoal(data || { ...row, id: `g-${Date.now()}` })]);
     } else {
       setGoals((prev) => [...prev, { ...row, id: `g-${Date.now()}` }]);
     }
     setGoalTitle("");
     setGoalNextStep("");
+    return true;
+  }
+
+
+  /* ---------- Add section: one place to add things ------------ */
+  // One tile, one step at a time: first pick what you're adding
+  // (Event, Birthday, Goal, Holiday), then one question per step,
+  // then Save. Tasks and Notes stay out of it — Tasks has its own
+  // "+" row and Notes is its own free area.
+  const ADD_TYPES = [
+    { id: "event", label: "Event", hint: "One thing at a time" },
+    { id: "birthday", label: "Birthday", hint: "Comes back every year" },
+    { id: "goal", label: "Goal", hint: "Long-term or short-term" },
+    { id: "holiday", label: "Holiday", hint: "Days off, over days" },
+  ];
+  const ADD_STEPS = {
+    event: [
+      { key: "title", label: "What is it?" },
+      { key: "date", label: "Which day?" },
+      { key: "time", label: "What time?" },
+      { key: "area", label: "Which tile?" },
+    ],
+    birthday: [
+      { key: "name", label: "Whose birthday?" },
+      { key: "date", label: "When?" },
+    ],
+    goal: [
+      { key: "title", label: "What is the goal?" },
+      { key: "next", label: "First small step?" },
+      { key: "area", label: "Which tile?" },
+      { key: "term", label: "Long-term or short-term?" },
+    ],
+    holiday: [
+      { key: "title", label: "Where are you off to?" },
+      { key: "start", label: "First day off?" },
+      { key: "end", label: "Last day off?" },
+    ],
+  };
+  function startAdd(type) {
+    setAddType(type);
+    setAddStep(0);
+    setAddError("");
+    setAddSaved("");
+    setEventTitle("");
+    setEventTime("");
+    setEventEndTime("");
+    setEventArea(activeArea !== "All" && activeArea !== "Birthdays" ? activeArea : "Personal events");
+    setAddEventDate(selectedDay);
+    setAddEventEndDate(selectedDay);
+    setBirthdayName("");
+    setBirthdayDate("");
+    setGoalTitle("");
+    setGoalNextStep("");
+    setGoalArea(activeArea === "All" ? "" : activeArea);
+    setGoalError("");
+    setGoalTerm("long-term");
+  }
+  function resetAdd() {
+    setAddType(null);
+    setAddStep(0);
+    setAddError("");
+  }
+  function addStepValid() {
+    const step = ADD_STEPS[addType][addStep];
+    if (!step) return true;
+    if (step.key === "title") return eventTitle.trim().length > 0 || goalTitle.trim().length > 0;
+    if (step.key === "name") return birthdayName.trim().length > 0;
+    if (step.key === "date") return birthdayDate.length > 0;
+    if (step.key === "start" || step.key === "end") return addEventDate.length > 0 && addEventEndDate.length > 0;
+    if (step.key === "area") return addType === "goal" ? goalArea.length > 0 : eventArea.length > 0;
+    return true; // time, next step and term are optional / always set
+  }
+  function addStepError() {
+    const step = ADD_STEPS[addType][addStep];
+    if (!step) return "";
+    if (step.key === "title" || step.key === "name") return "Write it first.";
+    if (step.key === "date") return "Pick a date.";
+    if (step.key === "start" || step.key === "end") return "Pick both days.";
+    if (step.key === "area") return "Choose a tile.";
+    return "";
+  }
+  async function saveAdd() {
+    let ok = false;
+    let label = "";
+    if (addType === "event") { ok = await addEvent(); label = "Event"; }
+    else if (addType === "birthday") { ok = await addBirthday(); label = "Birthday"; }
+    else if (addType === "goal") { ok = await addGoal(); label = "Goal"; }
+    else if (addType === "holiday") { ok = await addHoliday(); label = "Holiday"; }
+    if (!ok) { setAddError("Couldn't save that — try again."); return; }
+    setAddSaved(`${label} added.`);
+    resetAdd();
+  }
+  function handleAddSubmit(e) {
+    e.preventDefault();
+    if (!addStepValid()) { setAddError(addStepError()); return; }
+    // Holiday: the last day can't be before the first.
+    if (addType === "holiday" && addEventEndDate < addEventDate) { setAddError("The last day can't be before the first day."); return; }
+    setAddError("");
+    const steps = ADD_STEPS[addType];
+    if (addStep < steps.length - 1) setAddStep((n) => n + 1);
+    else saveAdd();
   }
 
   async function setGoalProgress(goal, progress) {
     const next = { ...goal, progress };
     setGoals((prev) => prev.map((g) => (g.id === goal.id ? next : g)));
     if (isSupabaseConfigured) {
-      await supabase.from("goals").update({ progress }).eq("id", goal.id);
+      const ok = await updateRow("goals", { progress }, goal.id);
+      if (!ok) setGoals((prev) => prev.map((g) => (g.id === goal.id ? goal : g)));
     }
   }
 
@@ -1058,7 +1171,8 @@ export default function Home() {
     const next = { ...goal, area };
     setGoals((prev) => prev.map((g) => (g.id === goal.id ? next : g)));
     if (isSupabaseConfigured) {
-      await supabase.from("goals").update({ area }).eq("id", goal.id);
+      const ok = await updateRow("goals", { area }, goal.id);
+      if (!ok) setGoals((prev) => prev.map((g) => (g.id === goal.id ? goal : g)));
     }
   }
 
@@ -1067,7 +1181,8 @@ export default function Home() {
     const next = { ...goal, next_step: nextStep || null };
     setGoals((prev) => prev.map((g) => (g.id === goal.id ? next : g)));
     if (isSupabaseConfigured) {
-      await supabase.from("goals").update({ next_step: next.next_step }).eq("id", goal.id);
+      const ok = await updateRow("goals", { next_step: next.next_step }, goal.id);
+      if (!ok) setGoals((prev) => prev.map((g) => (g.id === goal.id ? goal : g)));
     }
   }
 
@@ -1077,7 +1192,20 @@ export default function Home() {
     const next = { ...task, goal_id: goalId || null };
     setTasks((prev) => prev.map((t) => (t.id === task.id ? next : t)));
     if (isSupabaseConfigured) {
-      await supabase.from("tasks").update({ goal_id: next.goal_id }).eq("id", task.id);
+      const ok = await updateRow("tasks", { goal_id: next.goal_id }, task.id);
+      if (!ok) setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+    }
+  }
+
+  async function deleteGoal(goal) {
+    setEditingGoalId((id) => (id === goal.id ? null : id));
+    setGoals((prev) => prev.filter((g) => g.id !== goal.id));
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.from("goals").delete().eq("id", goal.id);
+      if (error) {
+        setDbError(`Couldn't delete in Supabase (${error.message || "delete failed"}) — the goal is back on this device. Run supabase/schema.sql in Supabase, then refresh.`);
+        setGoals((prev) => [...prev, goal]);
+      }
     }
   }
 
@@ -1086,11 +1214,12 @@ export default function Home() {
   async function persistGoalOrder(orderMap) {
     setGoals((prev) => prev.map((g) => (orderMap[g.id] !== undefined ? { ...g, sort_order: orderMap[g.id] } : g)));
     if (isSupabaseConfigured) {
-      await Promise.all(
+      const results = await Promise.all(
         Object.entries(orderMap).map(([id, sort_order]) =>
           supabase.from("goals").update({ sort_order }).eq("id", id)
         )
       );
+      if (results.some((r) => r.error)) setDbError("Couldn't save the new goal order to Supabase — it will be back to the old order on refresh. Run supabase/schema.sql in Supabase, then refresh.");
     }
   }
   function moveGoal(term, fromId, toId) {
@@ -1106,44 +1235,156 @@ export default function Home() {
     persistGoalOrder(map);
   }
 
-  async function saveNote(content) {
-    setNotes((prev) => ({ ...prev, [selectedDay]: content }));
-    if (isSupabaseConfigured) {
-      await supabase.from("notes").upsert({ day: selectedDay, content }, { onConflict: "day" });
+  /* ---------- Notes: one per-day area, saved as you type ------ */
+  // The Notes section IS the selected day's note: typing updates
+  // the map at once, the database write follows 600ms later, and
+  // switching days flushes any write still waiting, so no text is
+  // lost. The Today tile has no second copy of this note.
+  function flushNoteSave() {
+    if (noteTimerRef.current) { clearTimeout(noteTimerRef.current); noteTimerRef.current = null; }
+    const pending = pendingNoteRef.current;
+    pendingNoteRef.current = null;
+    if (pending) persistNote(pending.day, pending.content);
+  }
+  async function persistNote(day, content) {
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.from("notes").upsert({ day, content }, { onConflict: "day" });
+    if (!error) return;
+    // Live databases created with the v1 schema have no unique(day)
+    // constraint, so upsert … onConflict fails ("no unique or
+    // exclusion constraint matching the ON CONFLICT specification").
+    // Fall back to select-then-update/insert — and schema.sql now
+    // adds the unique index, so this is only for old databases.
+    const found = await supabase.from("notes").select("id").eq("day", day).maybeSingle();
+    if (found.data) {
+      const r = await supabase.from("notes").update({ content }).eq("id", found.data.id);
+      if (r.error) setDbError(`Couldn't save the note to Supabase (${r.error.message || "save failed"}) — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
+    } else {
+      const r = await supabase.from("notes").insert({ day, content });
+      if (r.error) setDbError(`Couldn't save the note to Supabase (${r.error.message || "save failed"}) — kept on this device only. Run supabase/schema.sql in Supabase, then refresh.`);
     }
   }
-
-  /* ---------- Notes section: one free-writing area ------------ */
-  // Saved as you type (debounced, see the effect above). Stored in
-  // Supabase as the notes row titled "Notes" (no day); on this
-  // device in localStorage. The row id is kept in a ref so a save
-  // that fires while typing never inserts a second row.
-  async function persistFreeNotes(content) {
+  function saveNote(content) {
+    setNotes((prev) => ({ ...prev, [selectedDay]: content }));
     if (!isSupabaseConfigured) return;
-    const id = freeNotesIdRef.current;
-    if (id) {
-      await supabase.from("notes").update({ content }).eq("id", id);
-    } else {
-      const data = await insertRow("notes", { title: "Notes", content, day: null });
-      if (data) {
-        freeNotesIdRef.current = data.id;
-        setFreeNotesId(data.id);
-      }
-    }
+    pendingNoteRef.current = { day: selectedDay, content };
+    if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
+    noteTimerRef.current = setTimeout(() => {
+      noteTimerRef.current = null;
+      const pending = pendingNoteRef.current;
+      pendingNoteRef.current = null;
+      if (pending) persistNote(pending.day, pending.content);
+    }, 600);
   }
 
   // Notes — titled only "Notes". One big free area to write
   // random thoughts in, saved as you type. Same size and place as
   // before (40% next to Tasks), just no titled cards, no add/edit/
   // delete per note.
+  // Add — one big section, one tile, one step at a time. First pick
+  // what you're adding, then one question per step, then save.
+  // Tasks and Notes are NOT here: Tasks has its own "+" row and
+  // Notes is its own free area.
+  function renderAdd() {
+    const steps = addType ? ADD_STEPS[addType] : [];
+    const step = addType ? steps[addStep] : null;
+    const isLast = addType && addStep === steps.length - 1;
+    return (
+      <section aria-labelledby="add-heading" className="mt-7">
+        <h2 id="add-heading" className="text-lg font-semibold text-ink">
+          <button
+            type="button"
+            onClick={() => setAddCollapsed((c) => !c)}
+            aria-expanded={!addCollapsed}
+            aria-controls="add-panel"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-xl text-left"
+          >
+            <span>Add</span>
+            <span aria-hidden="true" className="text-mutedink">{addCollapsed ? "＋" : "－"}</span>
+          </button>
+        </h2>
+        {!addCollapsed && (
+        <div id="add-panel" className="mt-3 rounded-card border border-cream-300 bg-white p-4 shadow-sm sm:p-5">
+          {addSaved && (<p className="mb-3 text-sm font-medium text-sage-700" role="status">✓ {addSaved}</p>)}
+          {!addType ? (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="What do you want to add?">
+              {ADD_TYPES.map((t) => (
+                <button key={t.id} type="button" onClick={() => startAdd(t.id)} className="flex min-h-[64px] flex-col items-start justify-center rounded-2xl border border-cream-300 bg-cream-100 px-4 py-3 text-left hover:bg-cream-200">
+                  <span className="text-base font-semibold text-ink">{t.label}</span>
+                  <span className="text-sm text-mutedink">{t.hint}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <form onSubmit={handleAddSubmit}>
+              <p className="text-sm text-mutedink">Step {addStep + 1} of {steps.length} — {ADD_TYPES.find((t) => t.id === addType).label}</p>
+              <div className="mt-2 flex gap-1" aria-hidden="true">
+                {steps.map((st, i) => (<span key={st.key} className={cn("h-1.5 flex-1 rounded-full", i <= addStep ? "bg-sage-500" : "bg-cream-200")} />))}
+              </div>
+              <label htmlFor="add-field" className="mt-4 block text-base font-semibold text-ink">{step.label}</label>
+              <div className="mt-2">
+                {step.key === "title" && addType === "goal" ? (
+                  <input id="add-field" autoFocus type="text" value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Goal name…" className="min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "title" ? (
+                  <input id="add-field" autoFocus type="text" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder={addType === "holiday" ? "e.g. London" : "e.g. Dentist"} className="min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "name" ? (
+                  <input id="add-field" autoFocus type="text" value={birthdayName} onChange={(e) => setBirthdayName(e.target.value)} placeholder="Loved one's name…" className="min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "date" && addType === "birthday" ? (
+                  <input id="add-field" type="date" value={birthdayDate} onChange={(e) => setBirthdayDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "date" ? (
+                  <input id="add-field" type="date" value={addEventDate} onChange={(e) => setAddEventDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "start" ? (
+                  <input id="add-field" type="date" value={addEventDate} onChange={(e) => setAddEventDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "end" ? (
+                  <input id="add-field" type="date" value={addEventEndDate} onChange={(e) => setAddEventEndDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "time" ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <input id="add-field" type="time" value={eventTime} onChange={(e) => setEventTime(e.target.value)} aria-label="Start time" className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                    <span className="text-sm text-mutedink">to</span>
+                    <input type="time" value={eventEndTime} onChange={(e) => setEventEndTime(e.target.value)} aria-label="End time (optional)" className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
+                    <span className="text-sm text-mutedink">(optional)</span>
+                  </span>
+                ) : step.key === "next" ? (
+                  <input id="add-field" type="text" value={goalNextStep} onChange={(e) => setGoalNextStep(e.target.value)} placeholder="First small step (optional)" className="min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3" />
+                ) : step.key === "area" && addType === "goal" ? (
+                  <AreaSelect id="add-field" value={goalArea} onChange={(e) => { setGoalArea(e.target.value); setGoalError(""); }} label="Goal area" placeholder="Choose a tile…" ariaInvalid={addError ? true : undefined} />
+                ) : step.key === "area" ? (
+                  <AreaSelect id="add-field" value={eventArea} onChange={(e) => setEventArea(e.target.value)} label="Event area" placeholder="Choose a tile…" ariaInvalid={addError ? true : undefined} />
+                ) : step.key === "term" ? (
+                  <span className="flex gap-2" role="group" aria-label="Long-term or short-term?">
+                    {["long-term", "short-term"].map((term) => (
+                      <button key={term} type="button" onClick={() => setGoalTerm(term)} aria-pressed={goalTerm === term} className={cn("min-h-[44px] rounded-full px-4 text-sm font-medium", goalTerm === term ? "bg-sage-600 text-white" : "border border-cream-300 bg-white text-ink")}>{term === "long-term" ? "Long-term" : "Short-term"}</button>
+                    ))}
+                  </span>
+                ) : null}
+              </div>
+              {step.key === "date" && addType === "birthday" && (<p className="mt-2 text-sm text-mutedink">Only the day and month repeat each year.</p>)}
+              {step.key === "time" && (<p className="mt-2 text-sm text-mutedink">Leave it blank and it stays untimed.</p>)}
+              {addError && (<p className="mt-2 text-sm font-medium text-[#a04a3e]" role="alert">{addError}</p>)}
+              <span className="mt-4 flex gap-2">
+                <button type="button" onClick={() => { if (addStep > 0) { setAddStep((n) => n - 1); setAddError(""); } else resetAdd(); }} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-4 font-medium text-ink">Back</button>
+                <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">{isLast ? "Save" : "Next"}</button>
+              </span>
+            </form>
+          )}
+        </div>
+        )}
+      </section>
+    );
+  }
+
   function renderNotes() {
+    // Notes are per-day: this textarea shows the selected day's
+    // note, and what is written here is saved for that day. Change
+    // the day and it shows that day's note instead. One free area,
+    // no title, no tile.
     return (
       <section aria-labelledby="notes-heading">
         <h2 id="notes-heading" className="text-lg font-semibold text-ink">Notes</h2>
         <div className="mt-3 rounded-card border border-cream-300 bg-white p-4 shadow-sm sm:p-5">
-          <label htmlFor="free-notes" className="sr-only">Notes — write whatever comes to mind</label>
-          <textarea id="free-notes" value={freeNotes} onChange={(e) => setFreeNotes(e.target.value)} placeholder="Random thoughts, ideas, anything…" className="min-h-[240px] w-full rounded-xl border border-cream-300 bg-white px-3 py-2" />
-          <p className="mt-1 text-sm text-mutedink">Saved as you type.</p>
+          <label htmlFor="day-notes" className="text-sm font-medium text-mutedink">{selectedLabel}</label>
+          <textarea id="day-notes" value={notes[selectedDay] || ""} onChange={(e) => saveNote(e.target.value)} placeholder="Random thoughts, ideas, anything…" className="mt-2 min-h-[240px] w-full rounded-xl border border-cream-300 bg-white px-3 py-2" />
+          <p className="mt-1 text-sm text-mutedink">Saved as you type, for this day.</p>
         </div>
       </section>
     );
@@ -1664,7 +1905,7 @@ export default function Home() {
                   {inRangeTimedItems.length === 0 && (
                     <p className="absolute left-1 top-3 text-sm text-mutedink">
                       {timedItems.length === 0
-                        ? "No timed events today — add one in Today below."
+                        ? "No timed events today — add one in Add below."
                         : "No timed events between 08:00 and 22:00."}
                     </p>
                   )}
@@ -1763,16 +2004,6 @@ export default function Home() {
                   ))}
                 </ul>
               )}
-              <form onSubmit={addEvent} className="mt-3 flex flex-wrap gap-2">
-                <label htmlFor="event-title" className="sr-only">Event title</label>
-                <input id="event-title" type="text" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="Add an event…" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
-                <label htmlFor="event-time" className="sr-only">Event time</label>
-                <input id="event-time" type="time" value={eventTime} onChange={(e) => setEventTime(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
-                <label htmlFor="event-end-time" className="sr-only">Event end time (optional)</label>
-                <input id="event-end-time" type="time" value={eventEndTime} onChange={(e) => setEventEndTime(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
-                <AreaSelect id="event-area" value={eventArea} onChange={(e) => setEventArea(e.target.value)} label="Event area" placeholder="Choose an area…" />
-                <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Add</button>
-              </form>
             </div>
 
             {(activeArea === "All" || activeArea === "Birthdays") && (
@@ -1784,7 +2015,7 @@ export default function Home() {
                   </p>
                 )}
                 {upcomingBirthdays.length === 0 ? (
-                  <p className="mt-2 text-sm text-mutedink">No birthdays saved yet — add a loved one below and it will come back every year.</p>
+                  <p className="mt-2 text-sm text-mutedink">No birthdays saved yet — add a loved one in Add below and it will come back every year.</p>
                 ) : (
                   <ul className="mt-1 list-none p-0">
                     {upcomingBirthdays.map((b) => (
@@ -1797,13 +2028,6 @@ export default function Home() {
                     ))}
                   </ul>
                 )}
-                <form onSubmit={addBirthday} className="mt-3 flex flex-wrap gap-2">
-                  <label htmlFor="birthday-name" className="sr-only">Person&apos;s name</label>
-                  <input id="birthday-name" type="text" value={birthdayName} onChange={(e) => setBirthdayName(e.target.value)} placeholder="Loved one's name…" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
-                  <label htmlFor="birthday-date" className="sr-only">Birthday date</label>
-                  <input id="birthday-date" type="date" value={birthdayDate} onChange={(e) => setBirthdayDate(e.target.value)} required={birthdayName.trim().length > 0} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
-                  <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Add birthday</button>
-                </form>
                 <p className="mt-1 text-sm text-mutedink">Only the day and month repeat each year — pick any year, or the birth year if you know it.</p>
               </div>
             )}
@@ -1834,7 +2058,7 @@ export default function Home() {
               )}
               <h4 className="mt-3 text-sm font-semibold text-ink">No set time</h4>
               {untimedDayTasks.length === 0 ? (
-                <p className="mt-2 text-sm text-mutedink">Nothing here yet — add one small step below.</p>
+                <p className="mt-2 text-sm text-mutedink">Nothing here yet — add one with + in Tasks.</p>
               ) : (
                 <ul className="mt-1 list-none p-0">
                   {untimedDayTasks.map((t) => (
@@ -1854,43 +2078,7 @@ export default function Home() {
                   ))}
                 </ul>
               )}
-              <form onSubmit={addTask} className="mt-3 flex flex-wrap items-center gap-2">
-                <label htmlFor="task-title" className="sr-only">Task title</label>
-                <input id="task-title" type="text" value={taskInput} onChange={(e) => setTaskInput(e.target.value)} placeholder="Add a task…" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
-                <label htmlFor="task-date" className="sr-only">Task date</label>
-                <input id="task-date" type="date" value={taskDate} onChange={(e) => setTaskDate(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3" />
-                <span className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
-                  Area <span aria-hidden="true">*</span>
-                  <AreaSelect id="task-area" value={taskArea} onChange={(e) => { setTaskArea(e.target.value); setTaskError(""); }} label="Task area" placeholder="Choose an area…" ariaInvalid={taskError ? true : undefined} />
-                </span>
-                <label htmlFor="task-time" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
-                  Time <span className="font-normal text-mutedink">(optional)</span>
-                  <input id="task-time" type="time" value={taskTime} onChange={(e) => setTaskTime(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal" />
-                </label>
-                <label htmlFor="task-repeat" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
-                  Repeat
-                  <select id="task-repeat" value={taskRepeat} onChange={(e) => setTaskRepeat(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
-                    {FREQUENCIES.map((f) => (<option key={f.id} value={f.id}>{f.label}</option>))}
-                  </select>
-                </label>
-                <label htmlFor="task-duration" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
-                  Lasts
-                  <select id="task-duration" value={taskDuration} onChange={(e) => setTaskDuration(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal">
-                    {[15, 30, 45, 60, 90].map((m) => (<option key={m} value={String(m)}>{m} min</option>))}
-                  </select>
-                </label>
-                <label htmlFor="task-follow-up" className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-ink">
-                  Then <span className="font-normal text-mutedink">(optional)</span>
-                  <input id="task-follow-up" type="text" value={taskFollowUp} onChange={(e) => setTaskFollowUp(e.target.value)} placeholder="e.g. Feed Cora" className="min-h-[44px] min-w-[120px] flex-1 rounded-xl border border-cream-300 bg-white px-3 font-normal" />
-                </label>
-                <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">{taskArea === "Chores" ? "Add chore" : "Add"}</button>
-              </form>
-              {taskError && (
-                <p className="mt-2 text-sm font-medium text-[#a04a3e]" role="alert">{taskError}</p>
-              )}
-              <p className="mt-1 text-sm text-mutedink">Every task needs an area — it defaults to the tab you have open. Give it a time and it shows on the day timeline; leave the time blank and it stays under “No set time”. Repeat daily or weekly for things like walking Cora twice a day — 15 min in the morning, 30 min in the evening, then feed her right after.</p>
             </div>
-
             {firstGoal && firstGoal.next_step && (
               <div className="mt-4 rounded-2xl bg-cream-100 p-3">
                 <h3 className="text-base font-semibold text-ink">One small step</h3>
@@ -1898,16 +2086,15 @@ export default function Home() {
               </div>
             )}
 
-            <div className="mt-4">
-              <label htmlFor="day-note" className="text-base font-semibold text-ink">How the day went</label>
-              <textarea id="day-note" value={dayNote} onChange={(e) => saveNote(e.target.value)} placeholder="A line or two about today…" className="mt-2 min-h-[72px] w-full rounded-xl border border-cream-300 bg-white px-3 py-2" />
-              <p className="text-sm text-mutedink">Saved as you type.</p>
-            </div>
+            {/* Notes for this day live in Notes, next to Tasks —
+                there is only one per-day notes area, not two. */}
+            <p className="mt-4 text-sm text-mutedink">Notes for this day live in Notes, next to Tasks.</p>
           </div>
         </section>
       );
     }
 
+    if (id === "add") return renderAdd();
     if (id === "goals") {
       const longGoals = filteredGoals.filter((g) => g.term === "long-term");
       const shortGoals = filteredGoals.filter((g) => g.term === "short-term");
@@ -1947,9 +2134,14 @@ export default function Home() {
             >⠿</span>
             <h3 className="min-w-0 flex-1 text-base font-semibold text-ink">{g.title}</h3>
             <span className="whitespace-nowrap text-sm text-mutedink">{g.progress}%</span>
+            {/* Like a Tasks row: clean by default — the reorder
+                arrows, edit and delete only appear on hover or
+                keyboard focus, and are always visible on touch. */}
             <span className="row-actions flex shrink-0 items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
               <button type="button" onClick={() => moveGoal(g.term, g.id, list[idx - 1]?.id ?? null)} disabled={idx <= 0} aria-label={`Move ${g.title} up`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink disabled:opacity-30">↑</button>
               <button type="button" onClick={() => { const next = list[idx + 1]; if (next) moveGoal(g.term, g.id, list[idx + 2]?.id ?? null); }} disabled={idx < 0 || idx >= list.length - 1} aria-label={`Move ${g.title} down`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink disabled:opacity-30">↓</button>
+              <button type="button" onClick={() => setEditingGoalId(editingGoalId === g.id ? null : g.id)} aria-label={editingGoalId === g.id ? `Close editing ${g.title}` : `Edit ${g.title}`} aria-pressed={editingGoalId === g.id} title="Edit goal" className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-mutedink">✎</button>
+              <button type="button" onClick={() => deleteGoal(g)} aria-label={`Delete goal ${g.title}`} className="flex min-h-[44px] w-8 items-center justify-center rounded-full text-lg text-[#a04a3e]">×</button>
             </span>
           </div>
           <p className="mt-1">
@@ -1961,57 +2153,74 @@ export default function Home() {
           </div>
           <label htmlFor={`progress-${g.id}`} className="sr-only">Progress for {g.title}</label>
           <input id={`progress-${g.id}`} type="range" min="0" max="100" value={g.progress} onChange={(e) => setGoalProgress(g, Number(e.target.value))} className="mt-2 w-full accent-[#5f7f52]" />
-          <div className="mt-3 flex flex-wrap gap-2">
-            <div className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
-              Area
-              <AreaSelect value={g.area || ""} onChange={(e) => saveGoalArea(g, e.target.value)} label={`Area for ${g.title}`} placeholder="Choose an area…" className="mt-1" />
+          {/* By default a goal just shows its area, in its colour,
+              and its next step as plain text — no dropdowns. Tap
+              the ✎ edit button and the dropdowns appear, to choose
+              the area and the next step (past / current / future). */}
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink">
+            {g.area ? (
+              <>
+                <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: areaColor(g.area) }} aria-hidden="true" />
+                <span>{g.area}</span>
+              </>
+            ) : (
+              <span className="rounded-full bg-[#fdf3d7] px-2 py-0.5 text-xs font-medium text-[#7a5b12]">Needs an area</span>
+            )}
+            {g.next_step && <span className="text-mutedink">· Next step: <span className="text-ink">{g.next_step}</span></span>}
+          </p>
+          {editingGoalId === g.id && (
+          <div className="mt-3 rounded-xl border border-cream-300 bg-cream-100 p-3">
+            <div className="flex flex-wrap gap-2">
+              <div className="flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                Area
+                <AreaSelect value={g.area || ""} onChange={(e) => saveGoalArea(g, e.target.value)} label={`Area for ${g.title}`} placeholder="Choose an area…" className="mt-1" />
+              </div>
+              <label className="flex min-h-[44px] min-w-[200px] flex-1 flex-col justify-center text-sm font-medium text-ink">
+                Next step
+                <select
+                  value={g.next_step || ""}
+                  onChange={(e) => saveGoalNextStep(g, e.target.value)}
+                  aria-label={`Next step for ${g.title}`}
+                  disabled={linked.length === 0 && !g.next_step}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3 font-normal"
+                >
+                  {linked.length === 0 && !g.next_step && <option value="">No tasks linked yet</option>}
+                  {!g.next_step && linked.length > 0 && <option value="">Choose the next step…</option>}
+                  {nextStepIsFreeText && <optgroup label="Current"><option value={g.next_step}>{g.next_step}</option></optgroup>}
+                  {current.length > 0 && (
+                    <optgroup label="Current">
+                      {current.map((t) => (<option key={t.id} value={t.title}>{t.title}</option>))}
+                    </optgroup>
+                  )}
+                  {past.length > 0 && (
+                    <optgroup label="Past — done">
+                      {past.map((t) => (<option key={t.id} value={t.title}>✓ {t.title}</option>))}
+                    </optgroup>
+                  )}
+                  {future.length > 0 && (
+                    <optgroup label="Future — to do">
+                      {future.map((t) => (<option key={t.id} value={t.title}>{t.title}</option>))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
             </div>
-            <label className="flex min-h-[44px] min-w-[200px] flex-1 flex-col justify-center text-sm font-medium text-ink">
-              Next step
-              <select
-                value={g.next_step || ""}
-                onChange={(e) => saveGoalNextStep(g, e.target.value)}
-                aria-label={`Next step for ${g.title}`}
-                disabled={linked.length === 0 && !g.next_step}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-cream-300 bg-white px-3 font-normal"
-              >
-                {linked.length === 0 && !g.next_step && <option value="">No tasks linked yet</option>}
-                {!g.next_step && linked.length > 0 && <option value="">Choose the next step…</option>}
-                {nextStepIsFreeText && <optgroup label="Current"><option value={g.next_step}>{g.next_step}</option></optgroup>}
-                {current.length > 0 && (
-                  <optgroup label="Current">
-                    {current.map((t) => (<option key={t.id} value={t.title}>{t.title}</option>))}
-                  </optgroup>
-                )}
-                {past.length > 0 && (
-                  <optgroup label="Past — done">
-                    {past.map((t) => (<option key={t.id} value={t.title}>✓ {t.title}</option>))}
-                  </optgroup>
-                )}
-                {future.length > 0 && (
-                  <optgroup label="Future — to do">
-                    {future.map((t) => (<option key={t.id} value={t.title}>{t.title}</option>))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
+            {unlinked.length > 0 && (
+              <label className="mt-3 flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
+                Link a task to this goal
+                <select
+                  value=""
+                  onChange={(e) => { const t = tasks.find((x) => x.id === e.target.value); if (t) linkTaskToGoal(t, g.id); }}
+                  aria-label={`Link a task to ${g.title}`}
+                  className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal"
+                >
+                  <option value="">Choose a task…</option>
+                  {unlinked.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
+                </select>
+              </label>
+            )}
+            <button type="button" onClick={() => setEditingGoalId(null)} className="mt-3 min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Done</button>
           </div>
-          {g.area === null && (
-            <p className="mt-2"><span className="rounded-full bg-[#fdf3d7] px-2 py-0.5 text-xs font-medium text-[#7a5b12]">Needs an area</span></p>
-          )}
-          {unlinked.length > 0 && (
-            <label className="mt-3 flex min-h-[44px] flex-col justify-center text-sm font-medium text-ink">
-              Link a task to this goal
-              <select
-                value=""
-                onChange={(e) => { const t = tasks.find((x) => x.id === e.target.value); if (t) linkTaskToGoal(t, g.id); }}
-                aria-label={`Link a task to ${g.title}`}
-                className="mt-1 min-h-[44px] rounded-xl border border-cream-300 bg-white px-3 font-normal"
-              >
-                <option value="">Choose a task…</option>
-                {unlinked.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
-              </select>
-            </label>
           )}
         </article>
         );
@@ -2021,30 +2230,11 @@ export default function Home() {
           <h2 id="goals-heading" className="text-lg font-semibold text-ink">Goals</h2>
           <h3 className="mt-4 text-base font-semibold text-ink">Long-term</h3>
           <div className="mt-2 space-y-3">
-            {longGoals.length === 0 ? <p className="text-sm text-mutedink">No long-term goals yet — add one below.</p> : longGoals.map((g, i) => goalCard(g, longGoals, i))}
+            {longGoals.length === 0 ? <p className="text-sm text-mutedink">No long-term goals yet — add one in Add below.</p> : longGoals.map((g, i) => goalCard(g, longGoals, i))}
           </div>
           <h3 className="mt-6 text-base font-semibold text-ink">Short-term</h3>
           <div className="mt-2 space-y-3">
-            {shortGoals.length === 0 ? <p className="text-sm text-mutedink">No short-term goals yet — add one below.</p> : shortGoals.map((g, i) => goalCard(g, shortGoals, i))}
-          </div>
-          <div className="mt-4 rounded-card border border-cream-300 bg-white p-4 shadow-sm">
-            <h3 className="text-base font-semibold text-ink">Add a goal</h3>
-            <form onSubmit={addGoal} className="mt-3 flex flex-wrap gap-2">
-              <label htmlFor="goal-name" className="sr-only">Goal name</label>
-              <input id="goal-name" type="text" value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Goal name…" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
-              <label htmlFor="goal-next" className="sr-only">Next step</label>
-              <input id="goal-next" type="text" value={goalNextStep} onChange={(e) => setGoalNextStep(e.target.value)} placeholder="Next step (optional)" className="min-h-[44px] min-w-[140px] flex-1 rounded-xl border border-cream-300 bg-white px-3" />
-              <AreaSelect id="goal-area" value={goalArea} onChange={(e) => { setGoalArea(e.target.value); setGoalError(""); }} label="Goal area" placeholder="Choose an area…" ariaInvalid={goalError ? true : undefined} />
-              <label htmlFor="goal-term" className="sr-only">Goal term</label>
-              <select id="goal-term" value={goalTerm} onChange={(e) => setGoalTerm(e.target.value)} className="min-h-[44px] rounded-xl border border-cream-300 bg-white px-3">
-                <option value="long-term">Long-term</option>
-                <option value="short-term">Short-term</option>
-              </select>
-              <button type="submit" className="min-h-[44px] rounded-xl bg-sage-600 px-4 font-medium text-white hover:bg-sage-700">Add goal</button>
-            </form>
-            {goalError && (
-              <p className="mt-2 text-sm font-medium text-[#a04a3e]" role="alert">{goalError}</p>
-            )}
+            {shortGoals.length === 0 ? <p className="text-sm text-mutedink">No short-term goals yet — add one in Add below.</p> : shortGoals.map((g, i) => goalCard(g, shortGoals, i))}
           </div>
         </section>
       );
@@ -2059,6 +2249,12 @@ export default function Home() {
           <text x="8" y="58" className="logo-draw">ease</text>
         </svg>
         <p className="text-mutedink">Big days, bite-sized.</p>
+        {dbError && (
+          <p className="mt-4 rounded-2xl border border-[#e0b3ab] bg-[#fbe9e5] p-3 text-sm text-ink" role="alert">
+            {dbError}
+            <button type="button" onClick={() => setDbError("")} className="ml-2 min-h-[44px] rounded-full px-3 font-medium underline">Dismiss</button>
+          </p>
+        )}
         {!isSupabaseConfigured && loaded && (
           <p className="mt-4 rounded-2xl border border-[#ead9a0] bg-[#fdf3d7] p-3 text-sm text-ink" role="note">
             Supabase isn&apos;t connected yet — your entries are saved on this
@@ -2116,8 +2312,8 @@ export default function Home() {
       {/* Sections after the calendar + tiles share the calendar's
           width: one shared page width, so the left and right edges
           line up all the way down. Tasks (60%) and Notes (40%) sit
-          side by side; on a phone they stack, Tasks first. Today
-          and Goals follow, full width. */}
+          side by side; on a phone they stack, Tasks first. Today,
+          Add and Goals follow, full width. */}
       <div className="mt-7 flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="min-w-0 lg:w-[60%]">{renderModule("tasks")}</div>
         <div className="min-w-0 lg:w-[40%]">{renderModule("notes")}</div>
