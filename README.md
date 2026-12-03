@@ -145,7 +145,7 @@ Vercel Analytics is in the app (`@vercel/analytics`, `<Analytics />` in the layo
 
 ## Tech stack
 
-- **Frontend:** Next.js 14 (App Router, JavaScript), React 18
+- **Frontend:** Next.js 14 (App Router, TypeScript), React 18. The app started in JavaScript to get v1 live fast, then moved to TypeScript on 2 December 2026. Same files, same behaviour, just typed now, so mistakes like a wrong field name get caught before the page ever loads.
 - **Styling / UI:** Tailwind CSS 3.4 + shadcn/ui — `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` for icons. Warm Minimal theme: warm cream background, sage green actions, soft pastel accents per life area.
 - **Hosting:** Vercel, auto-deploying from GitHub (`ease2026` → https://ease2026.vercel.app), framework set to Next.js via `vercel.json`
 - **Database:** Supabase (hosted Postgres, Central EU / Frankfurt). The app uses only the public anon key (`NEXT_PUBLIC_SUPABASE_ANON_KEY`) with Row Level Security; the `service_role` key is never used in the app, shared, or committed.
